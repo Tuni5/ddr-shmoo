@@ -1,0 +1,14 @@
+{
+  "667": "memtest OK",
+  "800": "memtest OK",
+  "933": "memtest OK",
+  "1000": "memtest OK",
+  "1066": "memtest OK",
+  "1200": "memtest OK",
+  "1400": "memtest OK",
+  "1600": "memtest OK",
+  "1800": "memtest OK · frank",
+  "2000": "memtest OK · frank",
+  "2200": "memtest FAIL (CPU) · host OK · frank",
+  "2400": "CPU dead · host init · frank"
+}

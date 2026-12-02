@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import config, runs
+from .imports import NAME_RE, load_csv, build_facts, notes
 from .sweep import Sweep
 from .target import open_target, SIM_RATES, SIM_ODT, SimTarget
 
@@ -168,6 +169,12 @@ def runs_list():
 def run_get(run_id: str):
     if bench.sweep and bench.sweep.run_id == run_id and bench.sweep.header:
         return bench.sweep.view()
+    if run_id.startswith("csv:"):
+        name = run_id[4:] + ".csv"
+        p = RUNS_DIR / name
+        if "/" in name or "\\" in name or not p.exists() or not NAME_RE.match(name):
+            raise HTTPException(404, "no such scan")
+        return load_csv(p)
     p = RUNS_DIR / f"{run_id}.jsonl"
     if not p.exists() or "/" in run_id:
         raise HTTPException(404, "no such run")
@@ -192,6 +199,22 @@ def status():
         "log": list(bench.log)[-120:],
         "sim_builds": {"rates": SIM_RATES, "odt": SIM_ODT},
     }
+
+
+@app.get("/api/rates")
+def rates():
+    """Facts per data rate for the Shmoo tab: build, Vivado timing, notes."""
+    out = {}
+    if config.BUILDS_DIR.exists():
+        for d in config.BUILDS_DIR.glob("build_*"):
+            try:
+                r = int(d.name.split("_")[1])
+            except ValueError:
+                continue
+            out[str(r)] = build_facts(r)
+    for r, n in notes().items():
+        out.setdefault(str(r), {})["note"] = n
+    return {"spec_mts": config.SPEC_MTS, "rates": out}
 
 
 @app.get("/")

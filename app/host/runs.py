@@ -89,16 +89,27 @@ def view(header: dict, steps: list[dict], end: dict | None) -> dict:
 
 
 def list_runs(directory: Path | None = None) -> list[dict]:
+    """App runs (JSONL) and eye scans (CSV), newest first."""
+    from .imports import csv_files, load_csv
     d = directory or config.RUNS_DIR
-    out = []
-    for p in sorted(d.glob("*.jsonl"), reverse=True):
+    views = []
+    for p in d.glob("*.jsonl"):
         try:
-            v = load(p)
+            views.append((p.stat().st_mtime, load(p)))
         except Exception:
             continue
+    for p in csv_files(d):
+        try:
+            views.append((p.stat().st_mtime, load_csv(p)))
+        except Exception:
+            continue
+    views.sort(key=lambda x: x[0], reverse=True)
+    out = []
+    for _, v in views:
         out.append({"id": v["id"], "stamp": v["stamp"], "state": v["state"],
                     "rate_mts": v["build"]["rate_mts"], "odt": v["build"]["odt_fpga"],
-                    "drive": v["settings"]["drive"],
+                    "drive": v["settings"]["drive"], "source": v.get("source", "app"),
+                    "ident_ok": v["build"].get("ident_ok", True),
                     "label": label(v)})
     return out
 

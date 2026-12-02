@@ -7,10 +7,15 @@ RUNS_DIR = ROOT / "runs"
 UI_DIR = ROOT / "ui"
 
 # The LiteX build this host talks to. csr.csv must come from the same build as the bitstream.
-BUILD_DIR = ROOT.parent / "builds" / "build_800"
+BUILDS_DIR = ROOT.parent / "builds"              # one LiteX build per data rate: build_667 ... build_2400
+BUILD_DIR = BUILDS_DIR / "build_800"
 CSR_CSV = BUILD_DIR / "csr.csv"
 # BIOS boot log with the read-leveling lines; first one found wins.
 BOOT_LOGS = (ROOT / "boot.log", BUILD_DIR / "boot.log")
+
+# Notes per data rate shown in the Shmoo tab (memtest result etc.); edit freely.
+RATE_NOTES = RUNS_DIR / "rate_notes.json"
+SPEC_MTS = 650           # Digilent's rated data rate for the Arty S7
 
 # Board facts the bitstream cannot report.
 BOARD = "Arty S7-25"

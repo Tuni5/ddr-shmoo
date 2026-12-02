@@ -277,7 +277,7 @@ async function getRun(id) {
 
 function drawRuns() {
   $("runs").innerHTML = S.runs.length ? S.runs.map((r) =>
-    `<div data-id="${r.id}" class="${S.shown?.id === r.id ? "on" : ""}">${esc(r.stamp.slice(5))} · <b>${r.rate_mts}</b> MT/s · ${r.drive}/${r.odt} Ω${r.state !== "done" ? ` (${esc(r.state)})` : ""}</div>`).join("")
+    `<div data-id="${esc(r.id)}" class="${S.shown?.id === r.id ? "on" : ""}">${esc(r.stamp.slice(5))} · <b>${r.rate_mts}</b> MT/s · ${r.source === "eyescan" ? "scan" : `${r.drive}/${r.odt} Ω`}${r.state !== "done" ? ` (${esc(r.state)})` : ""}${r.ident_ok === false ? ` <span style="color:var(--fail)">(ident ≠ csr)</span>` : ""}</div>`).join("")
     : `<span class="muted">No runs</span>`;
 }
 $("runs").addEventListener("click", async (e) => {
@@ -301,7 +301,9 @@ function drawEye() {
   const v = S.shown;
   if (!v) { $("view").innerHTML = `<p class="muted">Connect, then Start run.</p>`; $("view-info").textContent = ""; $("table").innerHTML = ""; return; }
   const b = v.build, s = v.settings;
-  $("view-info").textContent = `${v.stamp} · ${b.rate_mts} MT/s · drive ${s.drive} Ω · ODT ${b.odt_fpga} Ω · ${s.pattern.toUpperCase()} · ${s.words * s.repeats} words/tap`;
+  $("view-info").textContent = v.source === "eyescan"
+    ? `${v.stamp} · ${b.rate_mts} MT/s · eyescan ${v.file} · up to ${s.words} words/tap${b.wns_ns != null ? ` · WNS ${b.wns_ns.toFixed(2)} ns` : ""}`
+    : `${v.stamp} · ${b.rate_mts} MT/s · drive ${s.drive} Ω · ODT ${b.odt_fpga} Ω · ${s.pattern.toUpperCase()} · ${s.words * s.repeats} words/tap`;
   const W = 860;
   let html = "";
   for (const lane of s.lanes) {
@@ -398,61 +400,145 @@ function drawTable(views) {
     <div class="hint">UI ${v.build.ui_ps} ps · tap ${Math.round(v.build.tap_ps)} ps · edges ±1 tap${v.temp_range ? `<br>FPGA ${v.temp_range[0].toFixed(1)}–${v.temp_range[1].toFixed(1)} °C during run` : ""}</div>`;
 }
 
-// ---- shmoo: window over data rate, one row per build ------------------------------------
-S.shmooLane = 0; S.fDrive = 34; S.fOdt = 50;
+// ---- shmoo: read window over data rate, one row per build ------------------------------
+S.shmooLane = "both"; S.shmooX = "center"; S.fDrive = 34; S.fOdt = 40;
+const LANE_C = ["var(--c0)", "var(--c1)"];
+
 async function drawShmoo() {
+  if (!S.rates) S.rates = await api("/api/rates").catch(() => ({ rates: {}, spec_mts: 650 }));
   const pick = {};
-  for (const r of S.runs) if (r.state === "done" && r.drive === S.fDrive && r.odt === S.fOdt && !pick[r.rate_mts]) pick[r.rate_mts] = r.id;
+  for (const r of S.runs) if (r.state === "done" && r.ident_ok !== false && r.drive === S.fDrive && r.odt === S.fOdt && !pick[r.rate_mts]) pick[r.rate_mts] = r.id;
   const rates = Object.keys(pick).map(Number).sort((a, b) => b - a);
   const views = await Promise.all(rates.map((r) => getRun(pick[r])));
-  $("view-info").textContent = `newest run per rate · drive ${S.fDrive} Ω · ODT ${S.fOdt} Ω`;
-  let html = filters(true);
-  if (!views.length) { $("view").innerHTML = html + `<p class="muted">No finished runs with these settings. One run per build.</p>`; bindFilters(); $("table").innerHTML = ""; return; }
-  const lane = S.shmooLane, n = 32, W = 860, L = 86, R = 12, T = 8, rowH = 34, B = 30;
-  const H = T + rows(views) * rowH + B, cw = (W - L - R) / n, tp = views[0].build.tap_ps;
-  function rows(v) { return v.length; }
-  const o = [`<svg width="100%" viewBox="0 0 ${W} ${H}">`];
+  $("view-info").textContent = `newest run per rate · drive ${S.fDrive} Ω · ODT ${S.fOdt} Ω · ${views.length} rates`;
+  let html = shmooFilters();
+  if (!views.length) { $("view").innerHTML = html + `<p class="muted">No finished runs with these settings.</p>`; bindFilters(); $("table").innerHTML = ""; return; }
+
+  const lanes = S.shmooLane === "both" ? ["0", "1"] : [S.shmooLane];
+  const centered = S.shmooX === "center", tp = views[0].build.tap_ps, n = 32;
+  const W = 860, L = 92, R = 196, T = 22, rowH = lanes.length === 2 ? 30 : 24, B = 30;
+  const H = T + views.length * rowH + B, pw = W - L - R;
+  const maxUi = Math.max(...views.map((v) => v.build.ui_ps));
+  const X = Math.ceil((maxUi / 2 + 2 * tp) / 250) * 250;                 // centered: ±X ps
+  const xOf = centered ? (ps) => L + (ps + X) / (2 * X) * pw : (t) => L + t * pw / n;
+  const cw = centered ? tp / (2 * X) * pw : pw / n;
+  const spec = S.rates.spec_mts;
+  const o = [`<svg width="100%" viewBox="0 0 ${W} ${H}" id="shmoo-svg">`];
+  // grid and axis
+  const ticks = centered ? [...Array(2 * X / 250 + 1).keys()].map((i) => -X + i * 250) : [...Array(n / 4 + 1).keys()].map((i) => i * 4);
+  for (const t of ticks) {
+    const x = centered ? xOf(t) : xOf(t);
+    o.push(`<line x1="${x}" x2="${x}" y1="${T - 4}" y2="${H - B + 2}" stroke="var(--grid)"/>`);
+    o.push(`<text x="${x}" y="${H - 12}" font-size="10" fill="var(--muted)" text-anchor="middle">${centered ? (t > 0 ? "+" : "") + t : (t === n ? "" : Math.round(t * tp))}</text>`);
+  }
+  o.push(`<text x="${L + pw}" y="${H - 1}" font-size="10" fill="var(--muted)" text-anchor="end">${centered ? "ps from window center" : "ps (tap × 78)"}</text>`);
+  o.push(`<text x="${L + pw + 12}" y="${T - 8}" font-size="10" fill="var(--muted)">window · % UI · Vivado WNS</text>`);
+  let specDrawn = false;
   views.forEach((v, i) => {
-    const d = v.lanes[String(lane)]; if (!d) return;
-    const y0 = T + i * rowH;
-    o.push(`<text x="${L - 10}" y="${y0 + rowH / 2 + 4}" font-size="12" text-anchor="end" fill="var(--text)">${v.build.rate_mts} MT/s</text>`);
-    for (let t = 0; t < n; t++) o.push(`<rect x="${L + t * cw + 1}" y="${y0 + 2}" width="${cw - 2}" height="${rowH - 4}" rx="2" fill="${COL[cls(d.errors[t], d.bits[t])]}"/>`);
-    if (d.window.trained != null) { const xt = L + (d.window.trained + 0.5) * cw; o.push(`<circle cx="${xt}" cy="${y0 + rowH / 2}" r="3.2" fill="var(--hole)" stroke="var(--accent)" stroke-width="1.6"/>`); }
+    const y0 = T + i * rowH, f = S.rates.rates[String(v.build.rate_mts)] || {};
+    if (!specDrawn && v.build.rate_mts <= spec) {
+      specDrawn = true;
+      o.push(`<line x1="8" x2="${W - 8}" y1="${y0 - 1}" y2="${y0 - 1}" stroke="var(--accent)" stroke-dasharray="5 3"/><text x="${W - 8}" y="${y0 - 4}" font-size="10" fill="var(--accent)" text-anchor="end">board spec ${spec} MT/s</text>`);
+    }
+    o.push(`<g class="srow" data-id="${esc(v.id)}" style="cursor:pointer"><rect x="0" y="${y0}" width="${L - 4}" height="${rowH}" fill="transparent"/>`);
+    o.push(`<text x="${L - (lanes.length === 2 ? 24 : 10)}" y="${y0 + rowH / 2 + 4}" font-size="12" text-anchor="end" fill="var(--text)" font-weight="600">${v.build.rate_mts}</text></g>`);
+    lanes.forEach((l, j) => {
+      const d = v.lanes[l]; if (!d) return;
+      const h = (rowH - 4) / lanes.length, yy = y0 + 2 + j * h;
+      const c = d.window.center ?? (n - 1) / 2;
+      for (let t = 0; t < n; t++) {
+        const x = centered ? xOf((t - c - 0.5) * tp) : xOf(t);
+        if (centered && (x < L - 0.5 || x + cw > L + pw + 0.5)) continue;
+        o.push(`<rect class="sc" data-r="${i}" data-l="${l}" data-t="${t}" x="${x + 0.5}" y="${yy}" width="${Math.max(1, cw - 1)}" height="${h - 1}" rx="1.5" fill="${COL[cls(d.errors[t], d.bits[t])]}"/>`);
+      }
+      if (lanes.length === 2) o.push(`<text x="${L - 6}" y="${yy + h / 2 + 3}" font-size="9" fill="${LANE_C[+l]}" text-anchor="end">L${l}</text>`);
+    });
+    if (centered) for (const s of [-1, 1]) {
+      const x = xOf(s * v.build.ui_ps / 2);
+      o.push(`<path d="M${x - s * 4} ${y0 + 1.5} H${x} V${y0 + rowH - 1.5} H${x - s * 4}" fill="none" stroke="var(--text)" stroke-width="2"/>`);
+    }
+    const ws = lanes.map((l) => v.lanes[l]?.window).filter(Boolean);
+    const worse = ws.reduce((a, b) => (b.width_ps < a.width_ps ? b : a), ws[0]);
+    const xr = L + pw + 12;
+    o.push(`<text x="${xr}" y="${y0 + rowH / 2 + 4}" font-size="12" font-weight="600" fill="${worse.taps ? "var(--text)" : "var(--fail)"}">${worse.taps ? worse.width_ps.toFixed(0) + " ps" : "closed"}</text>`);
+    o.push(`<text x="${xr + 64}" y="${y0 + rowH / 2 + 4}" font-size="11" fill="var(--muted)">${worse.taps ? worse.ui_pct.toFixed(0) + " %" : ""}</text>`);
+    const wns = v.build.wns_ns ?? f.wns_ns;
+    if (wns != null) o.push(`<text x="${W - 8}" y="${y0 + rowH / 2 + 4}" font-size="11" text-anchor="end" fill="${wns < 0 ? "var(--fail)" : "var(--pass)"}">${wns > 0 ? "+" : ""}${wns.toFixed(2)} ns</text>`);
   });
-  for (let t = 0; t <= n; t += 4) o.push(`<text x="${L + t * cw}" y="${H - 10}" font-size="10" fill="var(--muted)" text-anchor="middle">${t === n ? "" : Math.round(t * tp) + " ps"}</text>`);
   o.push(`</svg>`);
-  html += `<div class="lane"><div class="hd"><b>L${lane} · read delay vs data rate</b><span class="muted">○ trained · one build per row</span></div>${o.join("")}</div>`;
-  html += `<div class="lane"><div class="hd"><b>Window width</b><span class="muted">ps and share of UI</span></div>${widthChart(views, W)}</div>`;
+  html += `<div class="lane"><div class="hd"><b>Read window vs data rate</b><span class="muted">${centered ? "[ ] = one bit time (UI) · rows centered on their window" : "raw taps · window position moves with bitslip per build"} · click a rate for its eye</span></div>${o.join("")}</div>`;
+  html += `<div class="legend"><span><i style="background:var(--pass)"></i>0 errors</span><span><i style="background:var(--marg)"></i>BER &lt; 1e-3</span><span><i style="background:var(--fail)"></i>BER ≥ 1e-3</span><span>WNS < 0: Vivado timing not met</span></div>`;
+  html += `<div class="lane"><div class="hd"><b>Window width</b><span class="muted">ps over MT/s · measured per lane · bit time · model UI − ${S.loss ?? 300} ps</span></div>${widthChart(views, W)}</div>`;
   $("view").innerHTML = html;
   bindFilters();
-  $("table").innerHTML = `<table><tr><th>Rate</th><th class="n">L0 ps</th><th class="n">L1 ps</th><th class="n">% UI</th></tr>${views.map((v) => {
-    const a = v.lanes["0"]?.window, b = v.lanes["1"]?.window;
-    const ui = Math.min(a?.ui_pct ?? 1e9, b?.ui_pct ?? 1e9);
-    return `<tr><td>${v.build.rate_mts}</td><td class="n">${a ? a.width_ps.toFixed(0) : "–"}</td><td class="n">${b ? b.width_ps.toFixed(0) : "–"}</td><td class="n"><b>${ui < 1e9 ? ui.toFixed(0) : "–"}</b></td></tr>`;
-  }).join("")}</table><div class="hint">% UI = worse lane · edges ±1 tap</div>`;
+  bindShmoo(views);
+  $("table").innerHTML = `<table><tr><th>MT/s</th><th class="n">L0</th><th class="n">L1</th><th class="n">% UI</th><th class="n">WNS</th></tr>${views.map((v) => {
+    const a = v.lanes["0"]?.window, b = v.lanes["1"]?.window, f = S.rates.rates[String(v.build.rate_mts)] || {};
+    const ui = Math.min(a?.ui_pct ?? 1e9, b?.ui_pct ?? 1e9), wns = v.build.wns_ns ?? f.wns_ns;
+    return `<tr title="${esc(f.note || "")}"><td>${v.build.rate_mts}</td><td class="n">${a?.taps ? a.width_ps.toFixed(0) : "–"}</td><td class="n">${b?.taps ? b.width_ps.toFixed(0) : "–"}</td><td class="n"><b>${ui < 1e9 ? ui.toFixed(0) : "–"}</b></td><td class="n" style="color:${wns == null ? "var(--muted)" : wns < 0 ? "var(--fail)" : "var(--pass)"}">${wns == null ? "–" : wns.toFixed(2)}</td></tr>`;
+  }).join("")}</table><div class="hint">ps per lane, nominal 78 ps/tap, edges ±1 tap${shmooNotes(views)}</div>`;
+}
+
+function shmooNotes(views) {
+  const ok = [], other = [];
+  for (const v of [...views].sort((a, b) => a.build.rate_mts - b.build.rate_mts)) {
+    const t = (S.rates.rates[String(v.build.rate_mts)] || {}).note;
+    if (!t) continue;
+    if (/^memtest OK$/.test(t)) ok.push(v.build.rate_mts); else other.push(`<b>${v.build.rate_mts}</b> ${esc(t)}`);
+  }
+  return (ok.length ? `<br>${ok[0]}–${ok[ok.length - 1]}: memtest OK` : "") + (other.length ? "<br>" + other.join("<br>") : "") + `<br><span class="muted">notes: runs\\rate_notes.json</span>`;
+}
+
+function bindShmoo(views) {
+  const svg = $("shmoo-svg"); if (!svg) return;
+  svg.addEventListener("mousemove", (e) => {
+    const r = e.target.closest(".sc"); if (!r) return;
+    const v = views[+r.dataset.r], l = r.dataset.l, t = +r.dataset.t, d = v.lanes[l];
+    const c = d.window.center, e_ = d.errors[t], b_ = d.bits[t];
+    $("cell").innerHTML = `${v.build.rate_mts} MT/s · L${l} · tap ${t}${c != null ? ` · ${((t - c) * v.build.tap_ps) > 0 ? "+" : ""}${Math.round((t - c) * v.build.tap_ps)} ps from center` : ""}<br>errors ${e_?.toLocaleString("en") ?? "–"} / ${b_.toLocaleString("en")} bits<br>BER ${e_ == null ? "–" : fmtBer(e_, b_)}<br>${cls(e_, b_) === "pass" ? "PASS" : "FAIL"}`;
+  });
+  svg.addEventListener("click", async (e) => {
+    const g = e.target.closest(".srow"); if (!g) return;
+    S.follow = false; S.shown = await getRun(g.dataset.id);
+    S.tab = "eye";
+    for (const x of $("tabs").querySelectorAll("button")) x.classList.toggle("on", x.dataset.t === "eye");
+    drawRuns(); draw();
+  });
 }
 
 function widthChart(views, W) {
-  const H = 170, L = 86, R = 40, T = 12, B = 26, pw = W - L - R, ph = H - T - B;
-  const rates = views.map((v) => v.build.rate_mts).sort((a, b) => a - b);
-  const r0 = rates[0], r1 = rates[rates.length - 1] === r0 ? r0 + 1 : rates[rates.length - 1];
-  const top = Math.ceil(Math.max(...views.map((v) => v.build.ui_ps)) / 350) * 350;
-  const x = (r) => L + (r - r0) / (r1 - r0) * pw, y = (ps) => T + (1 - ps / top) * ph;
-  const o = [`<svg width="100%" viewBox="0 0 ${W} ${H}">`];
-  for (let ps = 0; ps <= top; ps += 350) { o.push(`<line x1="${L}" x2="${W - R}" y1="${y(ps)}" y2="${y(ps)}" stroke="var(--grid)"/><text x="${L - 8}" y="${y(ps) + 3}" font-size="10" fill="var(--muted)" text-anchor="end">${ps} ps</text>`); }
+  const H = 200, L = 92, R = 196, T = 14, B = 26, pw = W - L - R, ph = H - T - B, loss = S.loss ?? 300;
   const sorted = [...views].sort((a, b) => a.build.rate_mts - b.build.rate_mts);
-  o.push(`<polyline points="${sorted.map((v) => x(v.build.rate_mts) + "," + y(v.build.ui_ps)).join(" ")}" fill="none" stroke="var(--muted)" stroke-dasharray="4 3"/>`);
-  o.push(`<text x="${x(sorted[0].build.rate_mts) + 6}" y="${y(sorted[0].build.ui_ps) - 6}" font-size="10" fill="var(--muted)">UI (bit time)</text>`);
+  const r0 = sorted[0].build.rate_mts, r1 = Math.max(r0 + 1, sorted[sorted.length - 1].build.rate_mts);
+  const top = Math.ceil(Math.max(...views.map((v) => v.build.ui_ps)) / 250) * 250;
+  const x = (r) => L + (r - r0) / (r1 - r0) * pw, y = (ps) => T + (1 - Math.max(0, ps) / top) * ph;
+  const o = [`<svg width="100%" viewBox="0 0 ${W} ${H}">`];
+  for (let ps = 0; ps <= top; ps += 250) o.push(`<line x1="${L}" x2="${L + pw}" y1="${y(ps)}" y2="${y(ps)}" stroke="var(--grid)"/><text x="${L - 8}" y="${y(ps) + 3}" font-size="10" fill="var(--muted)" text-anchor="end">${ps}</text>`);
+  // bit time and model as smooth curves over the rate range
+  const curve = (f) => { const p = []; for (let k = 0; k <= 60; k++) { const r = r0 + (r1 - r0) * k / 60; p.push(x(r) + "," + y(f(r))); } return p.join(" "); };
+  o.push(`<polyline points="${curve((r) => 1e6 / r)}" fill="none" stroke="var(--muted)" stroke-dasharray="4 3"/>`);
+  o.push(`<polyline points="${curve((r) => 1e6 / r - loss)}" fill="none" stroke="var(--marg)" stroke-dasharray="2 3" stroke-width="1.5"/>`);
   ["0", "1"].forEach((l, i) => {
-    const c = ["var(--c0)", "var(--c1)"][i];
-    const pts = sorted.filter((v) => v.lanes[l]).map((v) => [x(v.build.rate_mts), y(v.lanes[l].window.width_ps)]);
-    o.push(`<polyline points="${pts.map((p) => p.join(",")).join(" ")}" fill="none" stroke="${c}" stroke-width="1.8"/>`);
-    for (const p of pts) o.push(`<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="${c}"/>`);
-    if (pts.length) o.push(`<text x="${pts[pts.length - 1][0] + 6}" y="${pts[pts.length - 1][1] + 4 + i * 4}" font-size="11" fill="${c}">L${l}</text>`);
+    const pts = sorted.filter((v) => v.lanes[l]).map((v) => [x(v.build.rate_mts), y(v.lanes[l].window.width_ps), v.lanes[l].window.taps]);
+    o.push(`<polyline points="${pts.map((p) => p[0] + "," + p[1]).join(" ")}" fill="none" stroke="${LANE_C[i]}" stroke-width="1.8"/>`);
+    for (const p of pts) o.push(`<circle cx="${p[0]}" cy="${p[1]}" r="3.2" fill="${p[2] ? LANE_C[i] : "var(--fail)"}"/>`);
   });
-  for (const r of rates) o.push(`<text x="${x(r)}" y="${H - 8}" font-size="10" fill="var(--muted)" text-anchor="middle">${r}</text>`);
+  let lastX = -1e9;
+  for (const v of sorted) { const xx = x(v.build.rate_mts); if (xx - lastX < 30) continue; lastX = xx; o.push(`<text x="${xx}" y="${H - 8}" font-size="10" fill="var(--muted)" text-anchor="middle">${v.build.rate_mts}</text>`); }
+  const lx = L + pw + 12;
+  o.push(`<line x1="${lx}" x2="${lx + 18}" y1="${T + 8}" y2="${T + 8}" stroke="var(--muted)" stroke-dasharray="4 3"/><text x="${lx + 24}" y="${T + 11}" font-size="11" fill="var(--muted)">bit time (UI)</text>`);
+  o.push(`<line x1="${lx}" x2="${lx + 18}" y1="${T + 26}" y2="${T + 26}" stroke="var(--marg)" stroke-dasharray="2 3" stroke-width="1.5"/><text x="${lx + 24}" y="${T + 29}" font-size="11" fill="var(--muted)">UI − ${loss} ps</text>`);
+  o.push(`<line x1="${lx}" x2="${lx + 18}" y1="${T + 44}" y2="${T + 44}" stroke="var(--c0)" stroke-width="2"/><text x="${lx + 24}" y="${T + 47}" font-size="11" fill="var(--c0)">L0</text>`);
+  o.push(`<line x1="${lx + 52}" x2="${lx + 70}" y1="${T + 44}" y2="${T + 44}" stroke="var(--c1)" stroke-width="2"/><text x="${lx + 76}" y="${T + 47}" font-size="11" fill="var(--c1)">L1</text>`);
   o.push(`</svg>`);
   return o.join("");
+}
+
+function shmooFilters() {
+  return `<div class="filters">Lanes <select id="f-lane"><option value="both">Both</option><option value="0">L0</option><option value="1">L1</option></select>
+    X <select id="f-x"><option value="center">Centered</option><option value="tap">Tap</option></select>
+    Drive <select id="f-drive"><option>34</option><option>40</option></select>
+    ODT <select id="f-odt"><option>40</option><option>50</option><option>60</option></select></div>`;
 }
 
 function filters(withLane) {
@@ -462,15 +548,15 @@ function filters(withLane) {
     ${withLane ? "" : `Rate <select id="f-rate">${[...new Set(S.runs.map((r) => r.rate_mts))].sort((a, b) => b - a).map((r) => `<option>${r}</option>`).join("")}</select>`}</div>`;
 }
 function bindFilters() {
-  const set = (id, k) => { const el = $(id); if (!el) return; if (S[k] != null) el.value = S[k]; el.onchange = () => { S[k] = +el.value; draw(); }; };
-  set("f-lane", "shmooLane"); set("f-drive", "fDrive"); set("f-odt", "fOdt"); set("f-rate", "fRate");
+  const set = (id, k, str) => { const el = $(id); if (!el) return; if (S[k] != null) el.value = S[k]; el.onchange = () => { S[k] = str ? el.value : +el.value; draw(); }; };
+  set("f-lane", "shmooLane", true); set("f-x", "shmooX", true); set("f-drive", "fDrive"); set("f-odt", "fOdt"); set("f-rate", "fRate");
 }
 
 // ---- compare: one rate, all drive/ODT settings ------------------------------------------
 async function drawCompare() {
   if (S.fRate == null && S.runs.length) S.fRate = S.runs.find((r) => r.state === "done")?.rate_mts ?? null;
   const pick = {};
-  for (const r of S.runs) if (r.state === "done" && r.rate_mts === S.fRate) { const k = `${r.drive}/${r.odt}`; if (!pick[k]) pick[k] = r.id; }
+  for (const r of S.runs) if (r.state === "done" && r.ident_ok !== false && r.rate_mts === S.fRate) { const k = `${r.drive}/${r.odt}`; if (!pick[k]) pick[k] = r.id; }
   const views = await Promise.all(Object.values(pick).map(getRun));
   $("view-info").textContent = `newest run per setting · ${S.fRate ?? "–"} MT/s`;
   let html = filters(false).replace(/Drive <select id="f-drive">.*?<\/select>\s*ODT <select id="f-odt">.*?<\/select>/s, "");
