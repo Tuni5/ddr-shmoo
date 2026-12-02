@@ -1,0 +1,35 @@
+# --- Toolchain and third-party sources (not ours) ---
+/tools/
+/litex/
+
+# --- Archives ---
+*.zip
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# --- Editor / OS ---
+.vscode/
+Thumbs.db
+desktop.ini
+
+# --- Strays ---
+/app/python
+
+# --- Build folders (~87 MB each): keep only small evidence files ---
+/builds/**
+!/builds/**/
+!/builds/*/build_info.json
+!/builds/*/csr.csv
+!/builds/*/csr.json
+!/builds/*/software/include/generated/sdram_phy.h
+!/builds/*/gateware/digilent_arty_s7.xdc
+!/builds/*/gateware/digilent_arty_s7_timing.rpt
+!/builds/*/gateware/digilent_arty_s7_utilization_place.rpt
+!/builds/*/gateware/digilent_arty_s7_power.rpt
+!/builds/*/gateware/digilent_arty_s7_drc.rpt
+!/builds/*/gateware/digilent_arty_s7_route_status.rpt

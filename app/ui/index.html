@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>ddr-shmoo</title>
+<style>
+  :root {
+    /* dark (default) */
+    --bg: #0f1216; --panel: #171b21; --line: #2a3039; --text: #e3e7ec; --muted: #8b95a1;
+    --accent: #3b82f6; --pass: #2fa865; --marg: #e3a92b; --fail: #d9534f; --none: #252b33;
+    --field: #1d2229; --well: #12161b; --grid: #232931; --hover: #1f252d; --sel: #1d2b44;
+    --tag-bg: #3a2f12; --tag-fg: #f0c14b; --dot: #4a525d; --mark: #e3e7ec; --hole: #171b21;
+    --c0: #60a5fa; --c1: #c084fc;
+    color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+    --bg: #f3f4f6; --panel: #ffffff; --line: #dde1e6; --text: #1d232a; --muted: #67717c;
+    --accent: #2563eb; --pass: #2f9e5f; --marg: #e0a422; --fail: #d64541; --none: #e8ebef;
+    --field: #ffffff; --well: #fafbfc; --grid: #eef0f3; --hover: #f1f4f8; --sel: #e7efff;
+    --tag-bg: #fff4d6; --tag-fg: #8a6200; --dot: #b8bec6; --mark: #111111; --hole: #ffffff;
+    --c0: #2563eb; --c1: #9333ea;
+    color-scheme: light;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--bg); }
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  header .sub { color: var(--muted); }
+  header .grow { flex: 1; }
+  .boxes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 12px 16px 0; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; min-height: 74px; }
+  .box .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; display: flex; justify-content: space-between; }
+  .box .v { font-size: 22px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .box .s { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); margin-right: 6px; vertical-align: 1px; }
+  .dot.on { background: var(--pass); } .dot.busy { background: var(--accent); } .dot.err { background: var(--fail); }
+  main { display: grid; grid-template-columns: 250px 1fr 330px; gap: 12px; padding: 12px 16px 16px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .panel h2 { font-size: 12px; margin: 0 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  label.f { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  input, select, button { font: inherit; }
+  input[type=text], input[type=number], select { width: 100%; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--text); }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { flex: 1; border: 0; background: var(--field); color: var(--text); padding: 5px 0; cursor: pointer; border-right: 1px solid var(--line); }
+  .seg button:last-child { border-right: 0; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .btn { width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; margin-top: 14px; }
+  .btn.ghost { background: var(--field); color: var(--text); border-color: var(--line); font-weight: 500; margin-top: 6px; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .small { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--field); color: var(--text); cursor: pointer; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: -4px -12px 12px; padding: 0 12px; }
+  .tabs button { border: 0; background: none; padding: 8px 14px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  .tabs .info { margin-left: auto; align-self: center; color: var(--muted); font-size: 12px; }
+  .lane { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 6px; margin-bottom: 10px; }
+  .lane .hd { display: flex; justify-content: space-between; align-items: baseline; }
+  .lane .hd b { font-size: 14px; }
+  .lane .hd .fig { font-variant-numeric: tabular-nums; }
+  .lane .hd .fig b { font-size: 16px; }
+  .legend { display: flex; gap: 14px; color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  td { padding: 5px 6px; border-bottom: 1px solid var(--grid); }
+  td.n, th.n { text-align: right; }
+  .log { font: 11.5px/1.45 var(--mono); height: 210px; overflow: auto; background: var(--well); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; }
+  .log .t { color: var(--muted); }
+  .cell { font: 12px/1.5 var(--mono); background: var(--well); border: 1px solid var(--line); border-radius: 6px; padding: 8px; min-height: 92px; }
+  .muted { color: var(--muted); }
+  .runs { max-height: 220px; overflow: auto; margin-top: 4px; }
+  .runs div { padding: 5px 6px; border-radius: 5px; cursor: pointer; font-variant-numeric: tabular-nums; font-size: 12px; }
+  .runs div:hover { background: var(--hover); }
+  .runs div.on { background: var(--sel); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--tag-bg); color: var(--tag-fg); margin-left: 6px; vertical-align: 2px; }
+  .filters { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; color: var(--muted); font-size: 12px; }
+  .filters select { width: auto; }
+  svg text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .side > .panel + .panel { margin-top: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ddr-shmoo</h1><span class="sub" id="subtitle">DDR3 read margin</span>
+  <span class="grow"></span>
+  <select id="port" style="width:180px"><option>SIM</option><option>LITEX</option></select>
+  <button class="small" id="connect">Connect</button>
+  <button class="small" id="theme" title="Theme">Light</button>
+</header>
+
+<div class="boxes">
+  <div class="box"><div class="k">Link</div><div class="v" id="b-link">–</div><div class="s" id="b-link-s">(not connected)</div></div>
+  <div class="box"><div class="k"><span>Build</span><span id="b-sim"></span></div><div class="v" id="b-build">–</div><div class="s" id="b-build-s"></div></div>
+  <div class="box"><div class="k">Board</div><div class="v" id="b-temp">–</div><div class="s" id="b-temp-s"></div></div>
+  <div class="box"><div class="k">Run</div><div class="v" id="b-run">idle</div><div class="s" id="b-run-s"></div></div>
+</div>
+
+<main>
+  <section>
+    <div class="panel">
+      <h2>Run</h2>
+      <label class="f">Lanes</label>
+      <div class="seg" id="lanes"><button data-v="0" class="on">L0 · DQ0–7</button><button data-v="1" class="on">L1 · DQ8–15</button></div>
+      <label class="f">Drive (MR1)</label>
+      <div class="seg" id="drive"><button data-v="34" class="on">34 Ω</button><button data-v="40">40 Ω</button></div>
+      <label class="f">Pattern</label>
+      <select id="pattern"><option value="prbs">PRBS</option><option value="walk">Walking 1</option><option value="aa55">AA/55</option></select>
+      <div class="row2">
+        <div><label class="f">Words per tap</label><input type="number" id="words" value="4096" min="256" step="256"></div>
+        <div><label class="f">Reads</label><input type="number" id="repeats" value="1" min="1" max="100"></div>
+      </div>
+      <label class="f">Taps</label>
+      <div class="muted" id="taps-info">0–31 · 78 ps</div>
+      <button class="btn" id="start">Start run</button>
+      <button class="btn ghost" id="stop" disabled>Stop</button>
+      <div class="hint" id="err"></div>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <h2>Show</h2>
+      <div class="runs" id="runs"></div>
+    </div>
+    <div class="panel" style="margin-top:12px" id="sim-panel" hidden>
+      <h2>Build <span class="tag">sim</span></h2>
+      <div class="row2">
+        <div><label class="f">Rate</label><select id="sim-rate"></select></div>
+        <div><label class="f">ODT FPGA</label><select id="sim-odt"></select></div>
+      </div>
+      <button class="btn ghost" id="sim-load">Load</button>
+    </div>
+  </section>
+
+  <section class="panel" id="center">
+    <div class="tabs" id="tabs">
+      <button data-t="eye" class="on">Eye</button><button data-t="shmoo">Shmoo</button><button data-t="compare">Compare</button>
+      <span class="info" id="view-info"></span>
+    </div>
+    <div id="view"></div>
+  </section>
+
+  <section class="side">
+    <div class="panel">
+      <h2>Windows</h2>
+      <div id="table"></div>
+    </div>
+    <div class="panel">
+      <h2>Cell</h2>
+      <div class="cell" id="cell"><span class="muted">Hover a tap</span></div>
+    </div>
+    <div class="panel">
+      <h2>Log</h2>
+      <div class="log" id="log"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const api = async (path, body) => {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || r.statusText);
+  return j;
+};
+
+const S = { tab: "eye", status: null, shown: null, follow: true, runs: [], cache: {}, lastLog: "" };
+
+// ---- theme: dark by default, remembered per browser ---------------------------------
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  $("theme").textContent = t === "dark" ? "Light" : "Dark";
+  try { localStorage.setItem("ddr-shmoo-theme", t); } catch {}
+}
+let _t = "dark";
+try { _t = localStorage.getItem("ddr-shmoo-theme") || "dark"; } catch {}
+setTheme(_t);
+$("theme").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+
+// ---- colours: by bit error ratio -------------------------------------------------
+function cls(err, bits) {
+  if (err === null || err === undefined) return "none";
+  if (err === 0) return "pass";
+  return err / bits < 1e-3 ? "marg" : "fail";
+}
+const COL = { pass: "var(--pass)", marg: "var(--marg)", fail: "var(--fail)", none: "var(--none)" };
+
+// ---- segmented buttons -----------------------------------------------------------
+for (const id of ["lanes", "drive"]) {
+  $(id).addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (id === "lanes") { b.classList.toggle("on"); if (!$(id).querySelector(".on")) b.classList.add("on"); }
+    else { for (const x of $(id).children) x.classList.toggle("on", x === b); }
+  });
+}
+const segVals = (id) => [...$(id).querySelectorAll(".on")].map((b) => +b.dataset.v);
+
+$("tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  S.tab = b.dataset.t;
+  for (const x of $("tabs").querySelectorAll("button")) x.classList.toggle("on", x === b);
+  draw();
+});
+
+$("connect").onclick = async () => {
+  try {
+    if (S.status?.link.connected) await api("/api/link/disconnect", {});
+    else await api("/api/link/connect", { port: $("port").value });
+    $("err").textContent = "";
+  } catch (e) { $("err").textContent = e.message; }
+  poll();
+};
+$("start").onclick = async () => {
+  try {
+    await api("/api/run/start", {
+      lanes: segVals("lanes"), drive: segVals("drive")[0], pattern: $("pattern").value,
+      words: +$("words").value, repeats: +$("repeats").value,
+    });
+    S.follow = true; $("err").textContent = "";
+  } catch (e) { $("err").textContent = e.message; }
+  poll();
+};
+$("stop").onclick = () => api("/api/run/stop", {}).then(poll);
+$("sim-load").onclick = async () => {
+  try { await api("/api/sim/build", { rate_mts: +$("sim-rate").value, odt_fpga: +$("sim-odt").value }); }
+  catch (e) { $("err").textContent = e.message; }
+  poll();
+};
+
+// ---- status ------------------------------------------------------------------------
+async function poll() {
+  let st;
+  try { st = await api("/api/status"); } catch { return; }
+  S.status = st;
+  const L = st.link, B = st.build, R = st.run, T = st.board || {};
+  $("b-link").innerHTML = L.connected ? `<span class="dot on"></span>${esc(L.port)}` : `<span class="dot"></span>–`;
+  $("b-link-s").textContent = L.connected ? (B?.ident || "") + (B?.ident_ok === false ? " (ident ≠ csr.csv)" : "") : "(not connected)";
+  $("connect").textContent = L.connected ? "Disconnect" : "Connect";
+  $("port").disabled = L.connected;
+  $("b-build").textContent = B ? `${B.rate_mts} MT/s` : "–";
+  $("b-build-s").textContent = B ? `sys ${B.sys_clk_mhz} MHz · UI ${B.ui_ps} ps · ODT ${B.odt_fpga ?? "?"} Ω` : "";
+  $("b-sim").innerHTML = B?.sim ? `<span class="tag" style="margin:0">sim</span>` : "";
+  $("b-temp").textContent = T.temp_c != null ? `${T.temp_c.toFixed(1)} °C` : "–";
+  $("b-temp-s").textContent = T.vccint != null ? `FPGA die · VCCINT ${T.vccint.toFixed(3)} V · VCCAUX ${T.vccaux.toFixed(3)} V` : (L.connected ? "(no XADC)" : "");
+  const busy = R.state === "running";
+  $("b-run").innerHTML = `<span class="dot ${busy ? "busy" : R.state === "error" ? "err" : R.state === "done" ? "on" : ""}"></span>${esc(R.state)}`;
+  $("b-run-s").textContent = busy && R.current ? `tap ${R.current[1]} · ${R.done}/${R.total}` : (R.message || (R.id ? `run ${R.id}` : ""));
+  $("subtitle").textContent = "DDR3 read margin" + (B?.board ? ` · ${B.board}` : "");
+  $("start").disabled = busy || !L.connected;
+  $("stop").disabled = !busy;
+  $("sim-panel").hidden = !L.sim;
+  if (L.sim && !$("sim-rate").options.length) {
+    $("sim-rate").innerHTML = st.sim_builds.rates.map((r) => `<option ${r === 800 ? "selected" : ""}>${r}</option>`).join("");
+    $("sim-odt").innerHTML = st.sim_builds.odt.map((r) => `<option ${r === 50 ? "selected" : ""}>${r}</option>`).join("");
+  }
+  for (const x of [$("sim-rate"), $("sim-odt"), $("sim-load")]) x.disabled = busy;
+  const logTxt = st.log.map((l) => `<span class="t">${l.t}</span> ${esc(l.msg)}`).join("\n");
+  if (logTxt !== S.lastLog) { $("log").innerHTML = logTxt; $("log").scrollTop = 1e9; S.lastLog = logTxt; }
+
+  if (R.id && (busy || !S.cache[R.id]) && S.follow) {
+    const v = await api(`/api/runs/${R.id}`).catch(() => null);
+    if (v) { if (v.state !== "running") S.cache[v.id] = v; S.shown = v; draw(); }
+  }
+  if (!busy && (S.runs.length === 0 || S.runsStamp !== R.id + R.state)) {
+    S.runsStamp = R.id + R.state;
+    S.runs = await api("/api/runs").catch(() => []);
+    drawRuns();
+    if (S.tab !== "eye") draw();
+  }
+}
+
+async function getRun(id) {
+  if (!S.cache[id]) S.cache[id] = await api(`/api/runs/${id}`);
+  return S.cache[id];
+}
+
+function drawRuns() {
+  $("runs").innerHTML = S.runs.length ? S.runs.map((r) =>
+    `<div data-id="${r.id}" class="${S.shown?.id === r.id ? "on" : ""}">${esc(r.stamp.slice(5))} · <b>${r.rate_mts}</b> MT/s · ${r.drive}/${r.odt} Ω${r.state !== "done" ? ` (${esc(r.state)})` : ""}</div>`).join("")
+    : `<span class="muted">No runs</span>`;
+}
+$("runs").addEventListener("click", async (e) => {
+  const d = e.target.closest("[data-id]"); if (!d) return;
+  S.follow = false; S.shown = await getRun(d.dataset.id);
+  S.tab = "eye";
+  for (const x of $("tabs").querySelectorAll("button")) x.classList.toggle("on", x.dataset.t === "eye");
+  drawRuns(); draw();
+});
+
+// ---- views -------------------------------------------------------------------------
+function draw() {
+  if (S.tab === "eye") drawEye();
+  else if (S.tab === "shmoo") drawShmoo();
+  else drawCompare();
+}
+
+const fmtBer = (e, b) => e === 0 ? `< ${(1 / b).toExponential(0)}` : (e / b).toExponential(1);
+
+function drawEye() {
+  const v = S.shown;
+  if (!v) { $("view").innerHTML = `<p class="muted">Connect, then Start run.</p>`; $("view-info").textContent = ""; $("table").innerHTML = ""; return; }
+  const b = v.build, s = v.settings;
+  $("view-info").textContent = `${v.stamp} · ${b.rate_mts} MT/s · drive ${s.drive} Ω · ODT ${b.odt_fpga} Ω · ${s.pattern.toUpperCase()} · ${s.words * s.repeats} words/tap`;
+  const W = 860;
+  let html = "";
+  for (const lane of s.lanes) {
+    const d = v.lanes[String(lane)], w = d.window;
+    const fig = w.taps ? `<b>${w.width_ps.toFixed(0)} ps</b> · ${w.ui_pct.toFixed(0)} % UI · taps ${w.first}–${w.last}` : (v.state === "running" ? "(measuring)" : "<b>no window</b>");
+    html += `<div class="lane"><div class="hd"><b>L${lane} <span class="muted" style="font-weight:400">DQ${lane * 8}–${lane * 8 + 7}</span></b><span class="fig">${fig}</span></div>${eyeStrip(v, lane, W)}</div>`;
+  }
+  html += `<div class="legend"><span><i style="background:var(--pass)"></i>0 errors</span><span><i style="background:var(--marg)"></i>BER &lt; 1e-3</span><span><i style="background:var(--fail)"></i>BER ≥ 1e-3</span><span>▲ trained</span><span>┆ window center</span></div>`;
+  html += `<div class="lane"><div class="hd"><b>Bathtub</b><span class="muted">BER per tap, log scale</span></div>${bathtub(v, W)}</div>`;
+  $("view").innerHTML = html;
+  bindCells(v);
+  drawTable([v]);
+}
+
+function eyeStrip(v, lane, W) {
+  const d = v.lanes[String(lane)], w = d.window, n = v.settings.taps, tp = v.build.tap_ps;
+  const L = 36, R = 10, cw = (W - L - R) / n, H = 74, top = 16, ch = 30;
+  const o = [`<svg width="100%" viewBox="0 0 ${W} ${H}" data-lane="${lane}">`];
+  for (let t = 0; t < n; t++) {
+    const c = cls(d.errors[t], d.bits[t]);
+    const cur = S.status?.run.state === "running" && S.status.run.id === v.id && (S.status.run.current?.[0] || []).includes(lane) && S.status.run.current?.[1] === t;
+    o.push(`<rect class="tap" data-t="${t}" x="${L + t * cw + 1}" y="${top}" width="${cw - 2}" height="${ch}" rx="2" fill="${COL[c]}" ${cur ? 'stroke="var(--accent)" stroke-width="2"' : ""}/>`);
+  }
+  if (w.taps) {
+    const x0 = L + w.first * cw, x1 = L + (w.last + 1) * cw;
+    o.push(`<path d="M${x0} ${top - 5} v-4 H${x1} v4" fill="none" stroke="var(--text)" stroke-width="1"/>`);
+    const xc = L + (w.center + 0.5) * cw;
+    o.push(`<line x1="${xc}" x2="${xc}" y1="${top - 2}" y2="${top + ch + 2}" stroke="var(--text)" stroke-dasharray="2 2"/>`);
+  }
+  if (w.trained != null) {
+    const xt = L + (w.trained + 0.5) * cw;
+    o.push(`<path d="M${xt - 5} ${top + ch + 11} L${xt + 5} ${top + ch + 11} L${xt} ${top + ch + 3}Z" fill="var(--accent)"/>`);
+  }
+  for (let t = 0; t <= n; t += 4) {
+    const x = L + t * cw;
+    o.push(`<text x="${x}" y="${H - 2}" font-size="10" fill="var(--muted)" text-anchor="middle">${t === n ? "" : Math.round(t * tp)}</text>`);
+  }
+  o.push(`<text x="${L - 6}" y="${top + ch / 2 + 4}" font-size="11" fill="var(--muted)" text-anchor="end">tap</text>`);
+  o.push(`<text x="${W - R}" y="${H - 2}" font-size="10" fill="var(--muted)" text-anchor="end">ps</text>`);
+  o.push(`</svg>`);
+  return o.join("");
+}
+
+function bathtub(v, W) {
+  const n = v.settings.taps, tp = v.build.tap_ps, H = 230, L = 46, R = 12, T = 10, B = 26;
+  const pw = W - L - R, ph = H - T - B, lo = -7, hi = 0.4;
+  const x = (t) => L + (t + 0.5) * pw / n;
+  const y = (lg) => T + (hi - lg) / (hi - lo) * ph;
+  const o = [`<svg width="100%" viewBox="0 0 ${W} ${H}">`];
+  for (let e = lo; e <= 0; e++) {
+    o.push(`<line x1="${L}" x2="${W - R}" y1="${y(e)}" y2="${y(e)}" stroke="var(--grid)"/>`);
+    o.push(`<text x="${L - 6}" y="${y(e) + 3}" font-size="10" fill="var(--muted)" text-anchor="end">1e${e}</text>`);
+  }
+  for (let t = 0; t <= n; t += 4) o.push(`<text x="${L + t * pw / n}" y="${H - 8}" font-size="10" fill="var(--muted)" text-anchor="middle">${t === n ? "" : Math.round(t * tp) + " ps"}</text>`);
+  const colors = ["var(--c0)", "var(--c1)"];
+  v.settings.lanes.forEach((lane, i) => {
+    const d = v.lanes[String(lane)];
+    const pts = [];
+    for (let t = 0; t < n; t++) {
+      if (d.errors[t] == null) continue;
+      const floor = Math.log10(1 / d.bits[t]) - 0.3;
+      const lg = d.errors[t] === 0 ? Math.max(lo, floor) : Math.max(lo, Math.log10(d.errors[t] / d.bits[t]));
+      pts.push([x(t), y(lg), d.errors[t] === 0]);
+    }
+    if (pts.length) o.push(`<polyline points="${pts.map((p) => p[0] + "," + p[1]).join(" ")}" fill="none" stroke="${colors[i]}" stroke-width="1.8"/>`);
+    for (const p of pts) o.push(p[2] ? `<circle cx="${p[0]}" cy="${p[1]}" r="2.6" fill="var(--hole)" stroke="${colors[i]}" stroke-width="1.3"/>` : `<circle cx="${p[0]}" cy="${p[1]}" r="2.2" fill="${colors[i]}"/>`);
+    o.push(`<line x1="${L + 10 + i * 52}" x2="${L + 26 + i * 52}" y1="${y(0) + 16}" y2="${y(0) + 16}" stroke="${colors[i]}" stroke-width="2"/><text x="${L + 30 + i * 52}" y="${y(0) + 20}" font-size="11" fill="${colors[i]}">L${lane}</text>`);
+  });
+  o.push(`<text x="${L + 6}" y="${y(lo) - 6}" font-size="10" fill="var(--muted)">open circle = 0 errors (below 1 / bits read)</text>`);
+  o.push(`</svg>`);
+  return o.join("");
+}
+
+function bindCells(v) {
+  for (const svg of $("view").querySelectorAll("svg[data-lane]")) {
+    svg.addEventListener("mousemove", (e) => {
+      const r = e.target.closest(".tap"); if (!r) return;
+      const lane = +svg.dataset.lane, t = +r.dataset.t, d = v.lanes[String(lane)];
+      const e_ = d.errors[t], b_ = d.bits[t];
+      $("cell").innerHTML = e_ == null ? `L${lane} tap ${t}<br><span class="muted">(not measured)</span>` :
+        `L${lane} · tap ${t} · ${Math.round(t * v.build.tap_ps)} ps<br>errors ${e_.toLocaleString("en")} / ${b_.toLocaleString("en")} bits<br>BER ${fmtBer(e_, b_)}<br>${cls(e_, b_) === "pass" ? "PASS" : "FAIL"}${d.window.trained === t ? " · trained" : ""}`;
+    });
+  }
+}
+
+function drawTable(views) {
+  const rows = [];
+  for (const v of views) for (const lane of v.settings.lanes) {
+    const w = v.lanes[String(lane)].window;
+    rows.push(`<tr><td>L${lane}</td><td class="n">${w.taps ? `${w.first}–${w.last}` : "–"}</td><td class="n"><b>${w.taps ? w.width_ps.toFixed(0) : "–"}</b></td><td class="n">${w.taps ? w.ui_pct.toFixed(0) : "–"}</td><td class="n">${w.trained ?? "?"}</td><td class="n">${w.offset == null ? "–" : (w.offset > 0 ? "+" : "") + w.offset.toFixed(1)}</td></tr>`);
+  }
+  const v = views[0];
+  $("table").innerHTML = `<table><tr><th>Lane</th><th class="n">Taps</th><th class="n">ps</th><th class="n">% UI</th><th class="n">Trained</th><th class="n">Off</th></tr>${rows.join("")}</table>
+    <div class="hint">UI ${v.build.ui_ps} ps · tap ${Math.round(v.build.tap_ps)} ps · edges ±1 tap${v.temp_range ? `<br>FPGA ${v.temp_range[0].toFixed(1)}–${v.temp_range[1].toFixed(1)} °C during run` : ""}</div>`;
+}
+
+// ---- shmoo: window over data rate, one row per build ------------------------------------
+S.shmooLane = 0; S.fDrive = 34; S.fOdt = 50;
+async function drawShmoo() {
+  const pick = {};
+  for (const r of S.runs) if (r.state === "done" && r.drive === S.fDrive && r.odt === S.fOdt && !pick[r.rate_mts]) pick[r.rate_mts] = r.id;
+  const rates = Object.keys(pick).map(Number).sort((a, b) => b - a);
+  const views = await Promise.all(rates.map((r) => getRun(pick[r])));
+  $("view-info").textContent = `newest run per rate · drive ${S.fDrive} Ω · ODT ${S.fOdt} Ω`;
+  let html = filters(true);
+  if (!views.length) { $("view").innerHTML = html + `<p class="muted">No finished runs with these settings. One run per build.</p>`; bindFilters(); $("table").innerHTML = ""; return; }
+  const lane = S.shmooLane, n = 32, W = 860, L = 86, R = 12, T = 8, rowH = 34, B = 30;
+  const H = T + rows(views) * rowH + B, cw = (W - L - R) / n, tp = views[0].build.tap_ps;
+  function rows(v) { return v.length; }
+  const o = [`<svg width="100%" viewBox="0 0 ${W} ${H}">`];
+  views.forEach((v, i) => {
+    const d = v.lanes[String(lane)]; if (!d) return;
+    const y0 = T + i * rowH;
+    o.push(`<text x="${L - 10}" y="${y0 + rowH / 2 + 4}" font-size="12" text-anchor="end" fill="var(--text)">${v.build.rate_mts} MT/s</text>`);
+    for (let t = 0; t < n; t++) o.push(`<rect x="${L + t * cw + 1}" y="${y0 + 2}" width="${cw - 2}" height="${rowH - 4}" rx="2" fill="${COL[cls(d.errors[t], d.bits[t])]}"/>`);
+    if (d.window.trained != null) { const xt = L + (d.window.trained + 0.5) * cw; o.push(`<circle cx="${xt}" cy="${y0 + rowH / 2}" r="3.2" fill="var(--hole)" stroke="var(--accent)" stroke-width="1.6"/>`); }
+  });
+  for (let t = 0; t <= n; t += 4) o.push(`<text x="${L + t * cw}" y="${H - 10}" font-size="10" fill="var(--muted)" text-anchor="middle">${t === n ? "" : Math.round(t * tp) + " ps"}</text>`);
+  o.push(`</svg>`);
+  html += `<div class="lane"><div class="hd"><b>L${lane} · read delay vs data rate</b><span class="muted">○ trained · one build per row</span></div>${o.join("")}</div>`;
+  html += `<div class="lane"><div class="hd"><b>Window width</b><span class="muted">ps and share of UI</span></div>${widthChart(views, W)}</div>`;
+  $("view").innerHTML = html;
+  bindFilters();
+  $("table").innerHTML = `<table><tr><th>Rate</th><th class="n">L0 ps</th><th class="n">L1 ps</th><th class="n">% UI</th></tr>${views.map((v) => {
+    const a = v.lanes["0"]?.window, b = v.lanes["1"]?.window;
+    const ui = Math.min(a?.ui_pct ?? 1e9, b?.ui_pct ?? 1e9);
+    return `<tr><td>${v.build.rate_mts}</td><td class="n">${a ? a.width_ps.toFixed(0) : "–"}</td><td class="n">${b ? b.width_ps.toFixed(0) : "–"}</td><td class="n"><b>${ui < 1e9 ? ui.toFixed(0) : "–"}</b></td></tr>`;
+  }).join("")}</table><div class="hint">% UI = worse lane · edges ±1 tap</div>`;
+}
+
+function widthChart(views, W) {
+  const H = 170, L = 86, R = 40, T = 12, B = 26, pw = W - L - R, ph = H - T - B;
+  const rates = views.map((v) => v.build.rate_mts).sort((a, b) => a - b);
+  const r0 = rates[0], r1 = rates[rates.length - 1] === r0 ? r0 + 1 : rates[rates.length - 1];
+  const top = Math.ceil(Math.max(...views.map((v) => v.build.ui_ps)) / 350) * 350;
+  const x = (r) => L + (r - r0) / (r1 - r0) * pw, y = (ps) => T + (1 - ps / top) * ph;
+  const o = [`<svg width="100%" viewBox="0 0 ${W} ${H}">`];
+  for (let ps = 0; ps <= top; ps += 350) { o.push(`<line x1="${L}" x2="${W - R}" y1="${y(ps)}" y2="${y(ps)}" stroke="var(--grid)"/><text x="${L - 8}" y="${y(ps) + 3}" font-size="10" fill="var(--muted)" text-anchor="end">${ps} ps</text>`); }
+  const sorted = [...views].sort((a, b) => a.build.rate_mts - b.build.rate_mts);
+  o.push(`<polyline points="${sorted.map((v) => x(v.build.rate_mts) + "," + y(v.build.ui_ps)).join(" ")}" fill="none" stroke="var(--muted)" stroke-dasharray="4 3"/>`);
+  o.push(`<text x="${x(sorted[0].build.rate_mts) + 6}" y="${y(sorted[0].build.ui_ps) - 6}" font-size="10" fill="var(--muted)">UI (bit time)</text>`);
+  ["0", "1"].forEach((l, i) => {
+    const c = ["var(--c0)", "var(--c1)"][i];
+    const pts = sorted.filter((v) => v.lanes[l]).map((v) => [x(v.build.rate_mts), y(v.lanes[l].window.width_ps)]);
+    o.push(`<polyline points="${pts.map((p) => p.join(",")).join(" ")}" fill="none" stroke="${c}" stroke-width="1.8"/>`);
+    for (const p of pts) o.push(`<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="${c}"/>`);
+    if (pts.length) o.push(`<text x="${pts[pts.length - 1][0] + 6}" y="${pts[pts.length - 1][1] + 4 + i * 4}" font-size="11" fill="${c}">L${l}</text>`);
+  });
+  for (const r of rates) o.push(`<text x="${x(r)}" y="${H - 8}" font-size="10" fill="var(--muted)" text-anchor="middle">${r}</text>`);
+  o.push(`</svg>`);
+  return o.join("");
+}
+
+function filters(withLane) {
+  return `<div class="filters">${withLane ? `Lane <select id="f-lane"><option value="0">L0</option><option value="1">L1</option></select>` : ""}
+    Drive <select id="f-drive"><option>34</option><option>40</option></select>
+    ODT <select id="f-odt"><option>40</option><option>50</option><option>60</option></select>
+    ${withLane ? "" : `Rate <select id="f-rate">${[...new Set(S.runs.map((r) => r.rate_mts))].sort((a, b) => b - a).map((r) => `<option>${r}</option>`).join("")}</select>`}</div>`;
+}
+function bindFilters() {
+  const set = (id, k) => { const el = $(id); if (!el) return; if (S[k] != null) el.value = S[k]; el.onchange = () => { S[k] = +el.value; draw(); }; };
+  set("f-lane", "shmooLane"); set("f-drive", "fDrive"); set("f-odt", "fOdt"); set("f-rate", "fRate");
+}
+
+// ---- compare: one rate, all drive/ODT settings ------------------------------------------
+async function drawCompare() {
+  if (S.fRate == null && S.runs.length) S.fRate = S.runs.find((r) => r.state === "done")?.rate_mts ?? null;
+  const pick = {};
+  for (const r of S.runs) if (r.state === "done" && r.rate_mts === S.fRate) { const k = `${r.drive}/${r.odt}`; if (!pick[k]) pick[k] = r.id; }
+  const views = await Promise.all(Object.values(pick).map(getRun));
+  $("view-info").textContent = `newest run per setting · ${S.fRate ?? "–"} MT/s`;
+  let html = filters(false).replace(/Drive <select id="f-drive">.*?<\/select>\s*ODT <select id="f-odt">.*?<\/select>/s, "");
+  if (!views.length) { $("view").innerHTML = html + `<p class="muted">No finished runs at this rate.</p>`; bindFilters(); $("table").innerHTML = ""; return; }
+  const score = (v) => Math.min(...v.settings.lanes.map((l) => v.lanes[String(l)].window.width_ps));
+  views.sort((a, b) => score(b) - score(a));
+  const n = 32, W = 860, L = 120, R = 150, T = 22, rowH = 46, B = 26, tp = views[0].build.tap_ps;
+  const H = T + views.length * rowH + B, cw = (W - L - R) / n;
+  const o = [`<svg width="100%" viewBox="0 0 ${W} ${H}">`];
+  for (let t = 0; t <= n; t += 4) o.push(`<line x1="${L + t * cw}" x2="${L + t * cw}" y1="${T - 6}" y2="${H - B}" stroke="var(--grid)"/><text x="${L + t * cw}" y="${H - 8}" font-size="10" fill="var(--muted)" text-anchor="middle">${t === n ? "" : Math.round(t * tp) + " ps"}</text>`);
+  o.push(`<text x="${W - R + 12}" y="${T - 8}" font-size="10" fill="var(--muted)">worse lane</text>`);
+  views.forEach((v, i) => {
+    const y0 = T + i * rowH;
+    o.push(`<text x="${L - 12}" y="${y0 + 18}" font-size="12" text-anchor="end" fill="var(--text)">drive ${v.settings.drive} Ω</text><text x="${L - 12}" y="${y0 + 33}" font-size="12" text-anchor="end" fill="var(--muted)">ODT ${v.build.odt_fpga} Ω</text>`);
+    v.settings.lanes.forEach((l, j) => {
+      const w = v.lanes[String(l)].window, yy = y0 + 6 + j * 17, c = ["var(--c0)", "var(--c1)"][j];
+      o.push(`<rect x="${L}" y="${yy}" width="${n * cw}" height="12" rx="2" fill="var(--none)"/>`);
+      if (w.taps) o.push(`<rect x="${L + w.first * cw}" y="${yy}" width="${w.taps * cw}" height="12" rx="2" fill="${c}" fill-opacity=".85"/>`);
+      if (w.trained != null) o.push(`<line x1="${L + (w.trained + 0.5) * cw}" x2="${L + (w.trained + 0.5) * cw}" y1="${yy - 2}" y2="${yy + 14}" stroke="var(--mark)" stroke-width="1.5"/>`);
+      o.push(`<text x="${L + n * cw + 8}" y="${yy + 10}" font-size="10" fill="${c}">L${l}</text>`);
+    });
+    const sc = score(v);
+    o.push(`<text x="${W - R + 34}" y="${y0 + 26}" font-size="14" font-weight="600" fill="var(--text)">${sc.toFixed(0)} ps</text><text x="${W - 8}" y="${y0 + 26}" font-size="11" fill="var(--muted)" text-anchor="end">${(100 * sc / v.build.ui_ps).toFixed(0)} %</text>`);
+    if (i < views.length - 1) o.push(`<line x1="8" x2="${W - 8}" y1="${y0 + rowH - 1}" y2="${y0 + rowH - 1}" stroke="var(--grid)"/>`);
+  });
+  o.push(`</svg>`);
+  html += `<div class="lane"><div class="hd"><b>Read window by setting</b><span class="muted">bar = passing taps · | trained · best on top</span></div>${o.join("")}</div>`;
+  $("view").innerHTML = html;
+  bindFilters();
+  $("table").innerHTML = `<table><tr><th>Drive/ODT</th><th class="n">L0</th><th class="n">L1</th><th class="n">% UI</th></tr>${views.map((v) =>
+    `<tr><td>${v.settings.drive}/${v.build.odt_fpga} Ω</td><td class="n">${v.lanes["0"]?.window.width_ps.toFixed(0) ?? "–"}</td><td class="n">${v.lanes["1"]?.window.width_ps.toFixed(0) ?? "–"}</td><td class="n"><b>${(100 * score(v) / v.build.ui_ps).toFixed(0)}</b></td></tr>`).join("")}</table>
+    <div class="hint">${S.fRate} MT/s · UI ${views[0].build.ui_ps} ps · ODT needs its own build</div>`;
+}
+
+poll();
+setInterval(poll, 400);
+</script>
+</body>
+</html>

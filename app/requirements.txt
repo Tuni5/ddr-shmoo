@@ -1,0 +1,3 @@
+fastapi
+uvicorn
+# litex (for the real board, via litex_setup.py)

@@ -1,0 +1,64 @@
+{
+    "version": 1,
+    "litex": {
+        "git_revision": "9683f8883",
+        "repositories": {
+            "litedram": "17c5b51",
+            "litex": "9683f8883",
+            "litex_boards": "7e945c83"
+        }
+    },
+    "command": {
+        "python": "/home/tony/litex/venv/bin/python3",
+        "argv": [
+            "/home/tony/litex/litex-boards/litex_boards/targets/digilent_arty_s7.py",
+            "--variant",
+            "s7-25",
+            "--sys-clk-freq",
+            "175e6",
+            "--uart-name",
+            "crossover+uartbone",
+            "--uart-baudrate",
+            "460800",
+            "--l2-size",
+            "0",
+            "--build",
+            "--no-compile-gateware",
+            "--output-dir",
+            ".",
+            "--csr-csv",
+            "csr.csv"
+        ],
+        "cwd": "/mnt/d/VSCode_PHX/ddr-shmoo-dut-S25/build_1400"
+    },
+    "platform": {
+        "name": "digilent_arty_s7",
+        "device": "xc7s25csga324-1",
+        "toolchain": "XilinxVivadoToolchain"
+    },
+    "soc": {
+        "build_name": "digilent_arty_s7",
+        "sys_clk_freq": 175000000,
+        "cpu_type": "vexriscv",
+        "cpu_variant": "standard"
+    },
+    "files": {
+        "output_dir": "/mnt/d/VSCode_PHX/ddr-shmoo-dut-S25/build_1400",
+        "gateware_dir": "/mnt/d/VSCode_PHX/ddr-shmoo-dut-S25/build_1400/gateware",
+        "software_dir": "/mnt/d/VSCode_PHX/ddr-shmoo-dut-S25/build_1400/software",
+        "csr_csv": "/mnt/d/VSCode_PHX/ddr-shmoo-dut-S25/build_1400/csr.csv",
+        "csr_json": "/mnt/d/VSCode_PHX/ddr-shmoo-dut-S25/build_1400/csr.json",
+        "csr_svd": null,
+        "build_log": "/mnt/d/VSCode_PHX/ddr-shmoo-dut-S25/build_1400/litex.log",
+        "bitstream": "/mnt/d/VSCode_PHX/ddr-shmoo-dut-S25/build_1400/gateware/digilent_arty_s7.bit",
+        "bios": "/mnt/d/VSCode_PHX/ddr-shmoo-dut-S25/build_1400/software/bios/bios.bin",
+        "analyzer_csv": null
+    },
+    "build": {
+        "run": false,
+        "status": "succeeded",
+        "started": "2026-12-02T11:01:04",
+        "finished": "2026-12-02T11:01:04",
+        "duration_s": 0.2
+    }
+}
