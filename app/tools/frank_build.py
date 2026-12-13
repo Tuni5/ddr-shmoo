@@ -12,6 +12,7 @@ Nur fuer den Bonus-Versuch, nicht fuer den Haupt-Shmoo.
 Aufruf in WSL aus dem Build-Ordner, Argumente wie beim normalen Ziel:
   python3 /mnt/d/VSCode_PHX/ddr-shmoo-dut-S25/app/tools/frank_build.py \
       --variant s7-25 --sys-clk-freq 250e6 ...
+Mit BIST und XADC: shmoo_build.py --frank (importiert dieses Modul).
 """
 from litex.soc.cores.clock import xilinx_s7
 import litedram.common as ldc
@@ -77,6 +78,9 @@ if _sys_clk >= 299e6:
 
     ldi.round_up_to_mr_value = _round
 
-from litex_boards.targets import digilent_arty_s7  # noqa: E402
+# Als Skript: normales Ziel bauen. Als Modul importiert (shmoo_build.py --frank):
+# nur die Eingriffe oben anwenden, das Ziel baut der Aufrufer.
+if __name__ == "__main__":
+    from litex_boards.targets import digilent_arty_s7  # noqa: E402
 
-digilent_arty_s7.main()
+    digilent_arty_s7.main()

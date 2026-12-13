@@ -136,6 +136,8 @@ def main():
     p.add_argument("--words", type=int, default=256, help="Woerter pro Tap beim Einmessen")
     p.add_argument("--verify", type=int, default=4096, help="Woerter fuer die Pruefung am Ende")
     p.add_argument("--out", default=None, help="CSV mit der Leveling-Karte (Standard: runs\\hostinit_<build>.csv)")
+    p.add_argument("--init-only", action="store_true",
+                   help="nur CPU-Reset und Init-Sequenz, kein Lesen ueber den Host (Einmessen dann mit bist.py level)")
     a = p.parse_args()
 
     build_dir = os.path.dirname(os.path.abspath(a.csr_csv))
@@ -174,6 +176,10 @@ def main():
     r.sdram_dfii_control.write(FLAGS["DFII_CONTROL_SEL"] | FLAGS["DFII_CONTROL_CKE"]
                                | FLAGS["DFII_CONTROL_ODT"] | FLAGS["DFII_CONTROL_RESET_N"])
     print("Hardware-Steuerung an")
+    if a.init_only:
+        bus.close()
+        print("Nur Init (--init-only): DRAM initialisiert, nicht eingemessen. Weiter mit bist.py level.")
+        return
 
     rnd = random.Random(1)
     pattern = [rnd.getrandbits(32) for _ in range(max(a.words, a.verify))]

@@ -277,7 +277,7 @@ async function getRun(id) {
 
 function drawRuns() {
   $("runs").innerHTML = S.runs.length ? S.runs.map((r) =>
-    `<div data-id="${esc(r.id)}" class="${S.shown?.id === r.id ? "on" : ""}">${esc(r.stamp.slice(5))} · <b>${r.rate_mts}</b> MT/s · ${r.source === "eyescan" ? "scan" : `${r.drive}/${r.odt} Ω`}${r.state !== "done" ? ` (${esc(r.state)})` : ""}${r.ident_ok === false ? ` <span style="color:var(--fail)">(ident ≠ csr)</span>` : ""}</div>`).join("")
+    `<div data-id="${esc(r.id)}" class="${S.shown?.id === r.id ? "on" : ""}">${esc(r.stamp.slice(5))} · <b>${r.rate_mts}</b> MT/s · ${r.source === "eyescan" ? "scan" : r.source === "bist" ? "BIST" : `${r.drive}/${r.odt} Ω`}${r.state !== "done" ? ` (${esc(r.state)})` : ""}${r.ident_ok === false ? ` <span style="color:var(--fail)">(ident ≠ csr)</span>` : ""}</div>`).join("")
     : `<span class="muted">No runs</span>`;
 }
 $("runs").addEventListener("click", async (e) => {
@@ -301,8 +301,8 @@ function drawEye() {
   const v = S.shown;
   if (!v) { $("view").innerHTML = `<p class="muted">Connect, then Start run.</p>`; $("view-info").textContent = ""; $("table").innerHTML = ""; return; }
   const b = v.build, s = v.settings;
-  $("view-info").textContent = v.source === "eyescan"
-    ? `${v.stamp} · ${b.rate_mts} MT/s · eyescan ${v.file} · up to ${s.words} words/tap${b.wns_ns != null ? ` · WNS ${b.wns_ns.toFixed(2)} ns` : ""}`
+  $("view-info").textContent = v.source === "eyescan" || v.source === "bist"
+    ? `${v.stamp} · ${b.rate_mts} MT/s · ${v.source === "bist" ? "BIST" : "eyescan"} ${v.file} · ${v.source === "bist" ? "" : "up to "}${s.words} words/tap${b.wns_ns != null ? ` · WNS ${b.wns_ns.toFixed(2)} ns` : ""}`
     : `${v.stamp} · ${b.rate_mts} MT/s · drive ${s.drive} Ω · ODT ${b.odt_fpga} Ω · ${s.pattern.toUpperCase()} · ${s.words * s.repeats} words/tap`;
   const W = 860;
   let html = "";
@@ -384,7 +384,7 @@ function bindCells(v) {
       const lane = +svg.dataset.lane, t = +r.dataset.t, d = v.lanes[String(lane)];
       const e_ = d.errors[t], b_ = d.bits[t];
       $("cell").innerHTML = e_ == null ? `L${lane} tap ${t}<br><span class="muted">(not measured)</span>` :
-        `L${lane} · tap ${t} · ${Math.round(t * v.build.tap_ps)} ps<br>errors ${e_.toLocaleString("en")} / ${b_.toLocaleString("en")} bits<br>BER ${fmtBer(e_, b_)}<br>${cls(e_, b_) === "pass" ? "PASS" : "FAIL"}${d.window.trained === t ? " · trained" : ""}`;
+        `L${lane} · tap ${t} · ${Math.round(t * v.build.tap_ps)} ps<br>errors ${e_.toLocaleString("en")} / ${b_.toLocaleString("en")} ${v.unit || "bits"}<br>${v.unit === "words" ? "word error ratio" : "BER"} ${fmtBer(e_, b_)}<br>${cls(e_, b_) === "pass" ? "PASS" : "FAIL"}${d.window.trained === t ? " · trained" : ""}`;
     });
   }
 }
@@ -401,13 +401,14 @@ function drawTable(views) {
 }
 
 // ---- shmoo: read window over data rate, one row per build ------------------------------
-S.shmooLane = "both"; S.shmooX = "center"; S.fDrive = 34; S.fOdt = 40;
+S.shmooLane = "both"; S.shmooX = "center"; S.fDrive = 34; S.fOdt = 40; S.fSrc = "all";
 const LANE_C = ["var(--c0)", "var(--c1)"];
 
 async function drawShmoo() {
   if (!S.rates) S.rates = await api("/api/rates").catch(() => ({ rates: {}, spec_mts: 650 }));
   const pick = {};
-  for (const r of S.runs) if (r.state === "done" && r.ident_ok !== false && r.drive === S.fDrive && r.odt === S.fOdt && !pick[r.rate_mts]) pick[r.rate_mts] = r.id;
+  const srcOk = (r) => S.fSrc === "all" || (S.fSrc === "bist" ? r.source === "bist" : r.source !== "bist");
+  for (const r of S.runs) if (r.state === "done" && r.ident_ok !== false && srcOk(r) && r.drive === S.fDrive && r.odt === S.fOdt && !pick[r.rate_mts]) pick[r.rate_mts] = r.id;
   const rates = Object.keys(pick).map(Number).sort((a, b) => b - a);
   const views = await Promise.all(rates.map((r) => getRun(pick[r])));
   $("view-info").textContent = `newest run per rate · drive ${S.fDrive} Ω · ODT ${S.fOdt} Ω · ${views.length} rates`;
@@ -486,7 +487,7 @@ function shmooNotes(views) {
     if (!t) continue;
     if (/^memtest OK$/.test(t)) ok.push(v.build.rate_mts); else other.push(`<b>${v.build.rate_mts}</b> ${esc(t)}`);
   }
-  return (ok.length ? `<br>${ok[0]}–${ok[ok.length - 1]}: memtest OK` : "") + (other.length ? "<br>" + other.join("<br>") : "") + `<br><span class="muted">notes: runs\\rate_notes.json</span>`;
+  return (ok.length ? `<br>${ok.length > 1 ? `${ok[0]}–${ok[ok.length - 1]}` : ok[0]}: memtest OK` : "") + (other.length ? "<br>" + other.join("<br>") : "") + `<br><span class="muted">notes: runs\\rate_notes.json</span>`;
 }
 
 function bindShmoo(views) {
@@ -495,7 +496,7 @@ function bindShmoo(views) {
     const r = e.target.closest(".sc"); if (!r) return;
     const v = views[+r.dataset.r], l = r.dataset.l, t = +r.dataset.t, d = v.lanes[l];
     const c = d.window.center, e_ = d.errors[t], b_ = d.bits[t];
-    $("cell").innerHTML = `${v.build.rate_mts} MT/s · L${l} · tap ${t}${c != null ? ` · ${((t - c) * v.build.tap_ps) > 0 ? "+" : ""}${Math.round((t - c) * v.build.tap_ps)} ps from center` : ""}<br>errors ${e_?.toLocaleString("en") ?? "–"} / ${b_.toLocaleString("en")} bits<br>BER ${e_ == null ? "–" : fmtBer(e_, b_)}<br>${cls(e_, b_) === "pass" ? "PASS" : "FAIL"}`;
+    $("cell").innerHTML = `${v.build.rate_mts} MT/s · L${l} · tap ${t}${c != null ? ` · ${((t - c) * v.build.tap_ps) > 0 ? "+" : ""}${Math.round((t - c) * v.build.tap_ps)} ps from center` : ""}<br>errors ${e_?.toLocaleString("en") ?? "–"} / ${b_.toLocaleString("en")} ${v.unit || "bits"} (${v.source === "bist" ? "BIST" : v.source === "eyescan" ? "eyescan" : "app"})<br>${v.unit === "words" ? "word error ratio" : "BER"} ${e_ == null ? "–" : fmtBer(e_, b_)}<br>${cls(e_, b_) === "pass" ? "PASS" : "FAIL"}`;
   });
   svg.addEventListener("click", async (e) => {
     const g = e.target.closest(".srow"); if (!g) return;
@@ -538,7 +539,8 @@ function shmooFilters() {
   return `<div class="filters">Lanes <select id="f-lane"><option value="both">Both</option><option value="0">L0</option><option value="1">L1</option></select>
     X <select id="f-x"><option value="center">Centered</option><option value="tap">Tap</option></select>
     Drive <select id="f-drive"><option>34</option><option>40</option></select>
-    ODT <select id="f-odt"><option>40</option><option>50</option><option>60</option></select></div>`;
+    ODT <select id="f-odt"><option>40</option><option>50</option><option>60</option></select>
+    Source <select id="f-src"><option value="all">All</option><option value="host">Host reads</option><option value="bist">BIST</option></select></div>`;
 }
 
 function filters(withLane) {
@@ -549,7 +551,7 @@ function filters(withLane) {
 }
 function bindFilters() {
   const set = (id, k, str) => { const el = $(id); if (!el) return; if (S[k] != null) el.value = S[k]; el.onchange = () => { S[k] = str ? el.value : +el.value; draw(); }; };
-  set("f-lane", "shmooLane", true); set("f-x", "shmooX", true); set("f-drive", "fDrive"); set("f-odt", "fOdt"); set("f-rate", "fRate");
+  set("f-lane", "shmooLane", true); set("f-x", "shmooX", true); set("f-src", "fSrc", true); set("f-drive", "fDrive"); set("f-odt", "fOdt"); set("f-rate", "fRate");
 }
 
 // ---- compare: one rate, all drive/ODT settings ------------------------------------------

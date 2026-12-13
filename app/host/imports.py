@@ -1,4 +1,7 @@
-"""Eye scans from tools/eyescan.py (runs/eye_<rate>_*.csv) as read-only runs, plus facts per build.
+"""Eye scans as read-only runs, plus facts per build.
+
+  runs/eye_<rate>_*.csv   tools/eyescan.py  (host reads, bit errors per lane)
+  runs/bist_<rate>_*.csv  tools/bist.py     (LiteDRAM BIST, erroneous 128-bit words per lane)
 
 A CSV becomes the same view as a JSONL run, so Eye, Shmoo and Compare draw it like any other run.
 Rate comes from the file name; sys clock and Vivado timing from builds/build_<rate>/.
@@ -16,7 +19,7 @@ from pathlib import Path
 from . import config
 from .eye import window
 
-NAME_RE = re.compile(r"^eye_(\d{3,4})_.*\.csv$")
+NAME_RE = re.compile(r"^(eye|bist)_(\d{3,4})_.*\.csv$")
 
 
 def _num(s):
@@ -65,20 +68,30 @@ def notes() -> dict:
 
 def csv_files(directory: Path | None = None) -> list[Path]:
     d = directory or config.RUNS_DIR
-    return [p for p in d.glob("eye_*.csv") if NAME_RE.match(p.name)]
+    return [p for p in d.glob("*.csv") if NAME_RE.match(p.name)]
 
 
 def load_csv(path: Path) -> dict:
-    rate = int(NAME_RE.match(path.name).group(1))
+    m = NAME_RE.match(path.name)
+    kind, rate = m.group(1), int(m.group(2))
     rows = list(csv.DictReader(path.open(encoding="utf-8")))
     taps = len(rows)
     e = {0: [None] * taps, 1: [None] * taps}
     bits = {0: [0] * taps, 1: [0] * taps}
+    temps = []
     for r in rows:
         t = int(r["tap"])
-        b = int(r["bits_per_lane"])
+        if kind == "bist":                       # counts are 128-bit words, not bits
+            b = int(r["words_per_lane"])
+            cols = ("errwords_lane0", "errwords_lane1")
+            if r.get("temp_c"):
+                temps.append(float(r["temp_c"]))
+        else:
+            b = int(r["bits_per_lane"])
+            cols = ("errors_lane0", "errors_lane1")
         for lane in (0, 1):
-            e[lane][t] = int(r[f"errors_lane{lane}"])
+            v = r.get(cols[lane], "")
+            e[lane][t] = int(v) if v not in ("", None) else None
             bits[lane][t] = b
     ui = round(1e6 / rate, 1)
     bf = build_facts(rate)
@@ -92,7 +105,11 @@ def load_csv(path: Path) -> dict:
         lanes[str(lane)] = {"errors": e[lane], "bits": bits[lane], "window": w.as_dict()}
     stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(path.stat().st_mtime))
     return {"id": "csv:" + path.stem, "stamp": stamp, "build": build,
-            "settings": {"lanes": [0, 1], "taps": taps, "words": max(bits[0]) // 16, "pattern": "eyescan",
+            "settings": {"lanes": [0, 1], "taps": taps,
+                         "words": max(bits[0]) if kind == "bist" else max(bits[0]) // 16,
+                         "pattern": "BIST PRBS31" if kind == "bist" else "eyescan",
                          "repeats": 1, "drive": 34, "seed": None},
-            "board": {}, "state": "done", "message": "", "lanes": lanes, "temp_range": None,
-            "steps": taps * 2, "steps_total": taps * 2, "source": "eyescan", "file": path.name}
+            "board": {}, "state": "done", "message": "", "lanes": lanes,
+            "temp_range": [min(temps), max(temps)] if temps else None,
+            "steps": taps * 2, "steps_total": taps * 2, "source": "bist" if kind == "bist" else "eyescan",
+            "unit": "words" if kind == "bist" else "bits", "file": path.name}
