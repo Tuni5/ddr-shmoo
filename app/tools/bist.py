@@ -1,27 +1,27 @@
-"""ddr-shmoo: Messungen mit dem LiteDRAM-BIST (Hardware-Generator und -Pruefer), ohne CPU im Datenpfad.
+"""ddr-shmoo: measurements with the LiteDRAM BIST (hardware generator and checker), no CPU in the data path.
 
-Braucht einen Build aus shmoo_build.py (csr.csv mit sdram_generator_*, sdram_checker_*, xadc_*).
-Der BIST schreibt und liest mit voller Controller-Geschwindigkeit; der Host stellt nur Register.
-Gezaehlt werden fehlerhafte Port-Woerter (128 Bit = 8 Bytes pro Lane), keine Einzelbits.
+Needs a build from shmoo_build.py (csr.csv with sdram_generator_*, sdram_checker_*, xadc_*).
+The BIST writes and reads at full controller speed; the host only sets registers.
+It counts wrong port words (128 bit = 8 bytes per lane), not single bits.
 
-Befehle (aus app\\, litex_server laeuft, BIOS am Prompt, kein Terminal offen):
+Commands (from app\\, litex_server running, BIOS at the prompt, no terminal open):
   python tools\\bist.py ..\\builds\\bist_800\\csr.csv info
-      Ident, XADC (Temperatur, VCCINT, VCCAUX, VCCBRAM), BIST vorhanden?
+      Ident, XADC (temperature, VCCINT, VCCAUX, VCCBRAM), BIST present?
   python tools\\bist.py ..\\builds\\bist_800\\csr.csv memtest --restore 20 --mib 64 --loops 3
-      Volllast-Test: Generator schreibt, Pruefer liest; Fehlerwoerter und GB/s.
-      Bei 2200 MT/s die Trennfrage: scheitert der Controller (BIST KO) oder die CPU (BIST OK)?
+      Full-load test: the generator writes, the checker reads; wrong words and GB/s.
+      At 2200 MT/s it separates the two suspects: does the controller fail (BIST KO) or the CPU (BIST OK)?
   python tools\\bist.py ..\\builds\\bist_800\\csr.csv scan --restore 20 --mib 4
-      Leseauge pro Lane: Muster einmal schreiben (trainierte Taps), dann je Lane Tap 0-31,
-      die andere Lane bleibt trainiert. CSV nach runs\\bist_<MT/s>_<Zeit>.csv (die GUI liest sie).
+      Read eye per lane: write the pattern once (trained taps), then taps 0-31 per lane
+      while the other lane stays trained. CSV goes to runs\\bist_<MT/s>_<time>.csv (the GUI reads it).
   python tools\\bist.py ..\\builds\\bist_2200\\csr.csv level --restore 2,13 --bitslip 6,0
-      Einmessen nur mit dem BIST, fuer Builds, deren CPU nicht startet und bei denen Host-Lesen
-      haengt (vorher: hostinit.py ... --init-only). Je Lane alle Bitslips 0-7 x Taps 0-31, die andere
-      Lane steht dabei auf --restore/--bitslip (Startwert, z. B. aus einem frueheren Build).
-      Der BIST zaehlt Fehler nur ueber beide Lanes zusammen: stimmt der Startwert der anderen
-      Lane nicht, findet die Suche nichts; dann mit dem gefundenen Wert der anderen Lane wiederholen.
+      Leveling with the BIST alone, for builds whose CPU does not start and where host reads
+      hang (first: hostinit.py ... --init-only). All bitslips 0-7 x taps 0-31 per lane; the other
+      lane sits at --restore/--bitslip meanwhile (start value, e.g. from an earlier build).
+      The BIST only counts errors over both lanes together: if the start value of the other
+      lane is wrong, the search finds nothing. Then repeat with the value found for the other lane.
 
---restore: trainierte Taps aus dem BIOS (best-Zeilen), eine Zahl fuer beide Lanes oder L0,L1.
-Der Bitslip bleibt, wie das BIOS ihn gesetzt hat.
+--restore: trained taps from the BIOS ("best" lines), one number for both lanes or L0,L1.
+The bitslip stays as the BIOS set it.
 """
 import argparse
 import csv
@@ -32,8 +32,8 @@ from litex import RemoteClient
 
 NTAPS = 32
 TAP_PS = 78.125
-PORT_BYTES = 16                   # 128-Bit-Port bei x16 und 1:4
-BASE = 0x01000000                 # DRAM-Byteadresse (relativ zum DRAM-Anfang), 16 MiB hinein
+PORT_BYTES = 16                   # 128-bit port with x16 and 1:4
+BASE = 0x01000000                 # DRAM byte address (relative to the start of the DRAM), 16 MiB in
 TIMEOUT_S = 10.0
 
 
@@ -48,7 +48,7 @@ class Bist:
         self.ident_csv = getattr(c, "config_identifier", "")
         for need in ("sdram_generator_start", "sdram_checker_errors"):
             if not hasattr(self.r, need):
-                raise SystemExit(f"{need} fehlt in der csr.csv: kein BIST-Build (shmoo_build.py)")
+                raise SystemExit(f"{need} is missing in csr.csv: not a BIST build (shmoo_build.py)")
 
     def close(self):
         self.bus.close()
@@ -107,12 +107,12 @@ class Bist:
         base.write(BASE)
         end.write(BASE + nbytes)
         length.write(nbytes)
-        random.write(1 if random_data else 0)          # Feld data = Bit 0, addr = Bit 1 (sequentiell)
+        random.write(1 if random_data else 0)          # field data = bit 0, addr = bit 1 (sequential)
         start.write(1)
         t0 = time.time()
         while not done.read():
             if time.time() - t0 > TIMEOUT_S:
-                return None                              # haengt
+                return None                              # hangs
         t = ticks.read()
         err = self.r.sdram_checker_errors.read() if unit == "checker" else 0
         return {"ticks": t, "seconds": t / self.sys_clk, "errors": err,
@@ -133,37 +133,37 @@ def parse_taps(s):
 def cmd_info(b, a):
     ident = b.ident()
     print(f"Ident     {ident}")
-    print(f"csr.csv   {b.ident_csv}  ({'passt' if ident == b.ident_csv else 'PASST NICHT: falscher Bitstream oder Build-Ordner'})")
+    print(f"csr.csv   {b.ident_csv}  ({'matches' if ident == b.ident_csv else 'DOES NOT MATCH: wrong bitstream or build folder'})")
     print(f"Rate      {b.rate} MT/s (sys {b.sys_clk / 1e6:g} MHz)")
     x = b.xadc()
     if x:
         print(f"XADC      {x['temp_c']:.1f} °C · VCCINT {x['vccint']:.3f} V · VCCAUX {x['vccaux']:.3f} V · VCCBRAM {x['vccbram']:.3f} V")
     else:
-        print("XADC      fehlt")
-    print("BIST      vorhanden")
+        print("XADC      missing")
+    print("BIST      present")
 
 
 def cmd_memtest(b, a):
     taps = parse_taps(a.restore)
     b.restore(taps, parse_taps(a.bitslip) if a.bitslip else None)
     nbytes = a.mib << 20
-    print(f"{b.rate} MT/s · {a.mib} MiB ab DRAM+0x{BASE:08x} · Taps L0={taps[0]} L1={taps[1]} · {b.xadc().get('temp_c', '–')} °C")
+    print(f"{b.rate} MT/s · {a.mib} MiB from DRAM+0x{BASE:08x} · Taps L0={taps[0]} L1={taps[1]} · {b.xadc().get('temp_c', '–')} °C")
     bad = 0
     for i in range(a.loops):
         w = b.write(nbytes)
         if w is None:
-            print(f"Lauf {i + 1}: Generator haengt (kein done nach {TIMEOUT_S:.0f} s)")
+            print(f"Loop {i + 1}: generator hangs (no done after {TIMEOUT_S:.0f} s)")
             bad += 1
             break
         c = b.check(nbytes)
         if c is None:
-            print(f"Lauf {i + 1}: Pruefer haengt (kein done nach {TIMEOUT_S:.0f} s)")
+            print(f"Loop {i + 1}: checker hangs (no done after {TIMEOUT_S:.0f} s)")
             bad += 1
             break
         words = nbytes // PORT_BYTES
-        print(f"Lauf {i + 1}: {c['errors']} von {words} Woertern falsch · schreiben {w['gbps']:.2f} GB/s · lesen {c['gbps']:.2f} GB/s")
+        print(f"Loop {i + 1}: {c['errors']} of {words} words wrong · write {w['gbps']:.2f} GB/s · read {c['gbps']:.2f} GB/s")
         bad += c["errors"] > 0
-    print("BIST OK" if bad == 0 else "BIST FEHLER")
+    print("BIST OK" if bad == 0 else "BIST ERRORS")
 
 
 def cmd_scan(b, a):
@@ -173,20 +173,20 @@ def cmd_scan(b, a):
     words = nbytes // PORT_BYTES
     w = b.write(nbytes)
     if w is None:
-        raise SystemExit("Generator haengt, Scan abgebrochen")
+        raise SystemExit("generator hangs, scan aborted")
     c = b.check(nbytes)
-    print(f"{b.rate} MT/s · {words} Woerter pro Tap und Lane · Kontrolle an den trainierten Taps: {c['errors'] if c else 'haengt'} Fehler")
+    print(f"{b.rate} MT/s · {words} words per tap and lane · errors at the trained taps: {c['errors'] if c else 'checker hangs'}")
     if c is None or c["errors"]:
-        print("WARNUNG: schon an den trainierten Taps Fehler, --restore pruefen")
+        print("WARNING: errors already at the trained taps, check --restore")
     rows = {t: [None, None, None] for t in range(NTAPS)}
     t0 = time.time()
     for lane in (0, 1):
-        print(f"Lane {lane}: Tap 0-31 (Lane {1 - lane} bleibt auf Tap {taps[1 - lane]})")
+        print(f"Lane {lane}: tap 0-31 (lane {1 - lane} stays at tap {taps[1 - lane]})")
         for tap in range(NTAPS):
             b.set_tap(1 << lane, tap)
             c = b.check(nbytes)
             if c is None:
-                print(f"  Tap {tap:2d}: Pruefer haengt, Abbruch")
+                print(f"  Tap {tap:2d}: checker hangs, aborting")
                 b.restore(taps)
                 raise SystemExit(1)
             rows[tap][lane] = c["errors"]
@@ -207,10 +207,10 @@ def cmd_scan(b, a):
     for lane in (0, 1):
         good = [t for t in range(NTAPS) if rows[t][lane] == 0]
         line = "".join("1" if rows[t][lane] == 0 else "0" for t in range(NTAPS))
-        span = f"Taps {good[0]}-{good[-1]} ({len(good)} fehlerfrei)" if good else "kein fehlerfreier Tap"
+        span = f"Taps {good[0]}-{good[-1]} ({len(good)} error-free)" if good else "no error-free tap"
         print(f"m{lane}: |{line}|  {span}")
-    print(f"Taps L0={taps[0]} L1={taps[1]} wiederhergestellt: {'OK' if ok else 'FEHLER, im Terminal reboot'}")
-    print(f"CSV: {out}   Dauer: {time.time() - t0:.1f} s")
+    print(f"Taps L0={taps[0]} L1={taps[1]} restored: {'OK' if ok else 'ERROR, reboot in the terminal'}")
+    print(f"CSV: {out}   Time: {time.time() - t0:.1f} s")
 
 
 def best_run(errs):
@@ -233,18 +233,18 @@ def cmd_level(b, a):
     t0 = time.time()
     w = b.write(nbytes)
     if w is None:
-        raise SystemExit("Generator haengt: Controller antwortet bei dieser Rate nicht")
+        raise SystemExit("generator hangs: the controller does not respond at this rate")
     c = b.check(nbytes)
     if c is None:
-        raise SystemExit("Pruefer haengt: Controller antwortet bei dieser Rate nicht")
+        raise SystemExit("checker hangs: the controller does not respond at this rate")
     words = nbytes // PORT_BYTES
-    print(f"{b.rate} MT/s · BIST laeuft · Startwerte L0 b{bss[0]:02d} Tap {taps[0]}, L1 b{bss[1]:02d} Tap {taps[1]}: "
-          f"{c['errors']} von {words} Woertern falsch")
+    print(f"{b.rate} MT/s · BIST runs · start values L0 b{bss[0]:02d} tap {taps[0]}, L1 b{bss[1]:02d} tap {taps[1]}: "
+          f"{c['errors']} of {words} words wrong")
     found = [None, None]
     rows = []
     for lane in (0, 1):
         other = 1 - lane
-        print(f"Lane {lane} (Lane {other} fest auf b{bss[other]:02d} Tap {taps[other]}):")
+        print(f"Lane {lane} (lane {other} fixed at b{bss[other]:02d} tap {taps[other]}):")
         best = None
         for bs in range(8):
             b.set_bitslip(1 << lane, bs)
@@ -253,22 +253,22 @@ def cmd_level(b, a):
                 b.set_tap(1 << lane, tap)
                 c = b.check(nbytes)
                 if c is None:
-                    print(f"  b{bs:02d} Tap {tap}: Pruefer haengt, Abbruch")
+                    print(f"  b{bs:02d} tap {tap}: checker hangs, aborting")
                     raise SystemExit(1)
                 errs.append(c["errors"])
                 rows.append((lane, bs, tap, c["errors"], words))
             run = best_run(errs)
             line = "".join("1" if e == 0 else "0" for e in errs)
-            print(f"  m{lane}, b{bs:02d}: |{line}| {f'Taps {run[0]}-{run[1]}' if run else '-'}  (min {min(errs)} Fehler)")
+            print(f"  m{lane}, b{bs:02d}: |{line}| {f'Taps {run[0]}-{run[1]}' if run else '-'}  (min {min(errs)} errors)")
             if run and (best is None or run[1] - run[0] > best[2][1] - best[2][0]):
                 best = (bs, (run[0] + run[1]) // 2, run)
         # this lane back to its start value before scanning the other lane
         b.set_bitslip(1 << lane, bss[lane])
         b.set_tap(1 << lane, taps[lane])
         if best:
-            print(f"  best: m{lane}, b{best[0]:02d}, Tap {best[1]} (Fenster {best[2][0]}-{best[2][1]})")
+            print(f"  best: m{lane}, b{best[0]:02d}, tap {best[1]} (window {best[2][0]}-{best[2][1]})")
         else:
-            print(f"  m{lane}: kein fehlerfreies Fenster (Startwert der anderen Lane pruefen)")
+            print(f"  m{lane}: no error-free window (check the start value of the other lane)")
         found[lane] = best
     out = a.out or os.path.join("runs", time.strftime(f"bistlevel_{b.rate}_%Y%m%d-%H%M%S.csv"))
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
@@ -277,15 +277,15 @@ def cmd_level(b, a):
         wr.writerow(["lane", "bitslip", "tap", "errwords", "words"])
         wr.writerows(rows)
     if None in found:
-        print(f"Karte: {out}   Dauer: {time.time() - t0:.1f} s")
+        print(f"Map: {out}   Time: {time.time() - t0:.1f} s")
         return
     nb, nt = [found[0][0], found[1][0]], [found[0][1], found[1][1]]
     b.restore(nt, nb)
     c = b.check(nbytes)
-    print(f"Gesetzt: L0 b{nb[0]:02d} Tap {nt[0]}, L1 b{nb[1]:02d} Tap {nt[1]} -> Pruefung: "
-          f"{'haengt' if c is None else str(c['errors']) + ' Fehler'}")
-    print(f"Karte: {out}   Dauer: {time.time() - t0:.1f} s")
-    print("Weiter mit:")
+    print(f"Set: L0 b{nb[0]:02d} tap {nt[0]}, L1 b{nb[1]:02d} tap {nt[1]} -> check: "
+          f"{'hangs' if c is None else str(c['errors']) + ' errors'}")
+    print(f"Map: {out}   Time: {time.time() - t0:.1f} s")
+    print("Next:")
     print(f"  python tools\\bist.py {a.csr_csv} memtest --restore {nt[0]},{nt[1]} --bitslip {nb[0]},{nb[1]} --mib 16")
     print(f"  python tools\\bist.py {a.csr_csv} scan --restore {nt[0]},{nt[1]} --bitslip {nb[0]},{nb[1]}")
 
@@ -297,18 +297,18 @@ def main():
     sub.add_parser("info")
     m = sub.add_parser("memtest")
     m.add_argument("--restore", required=True)
-    m.add_argument("--bitslip", help="Bitslip L0,L1 setzen (nur nach hostinit/level noetig)")
+    m.add_argument("--bitslip", help="set bitslip L0,L1 (only needed after hostinit/level)")
     m.add_argument("--mib", type=int, default=64)
     m.add_argument("--loops", type=int, default=3)
     s = sub.add_parser("scan")
     s.add_argument("--restore", required=True)
-    s.add_argument("--bitslip", help="Bitslip L0,L1 setzen (nur nach hostinit/level noetig)")
-    s.add_argument("--mib", type=int, default=4, help="MiB pro Tap (4 MiB = 262 144 Woerter)")
+    s.add_argument("--bitslip", help="set bitslip L0,L1 (only needed after hostinit/level)")
+    s.add_argument("--mib", type=int, default=4, help="MiB per tap (4 MiB = 262,144 words)")
     s.add_argument("--out")
     lv = sub.add_parser("level")
-    lv.add_argument("--restore", required=True, help="Startwert Taps L0,L1")
-    lv.add_argument("--bitslip", required=True, help="Startwert Bitslips L0,L1")
-    lv.add_argument("--kib", type=int, default=256, help="KiB pro Messpunkt")
+    lv.add_argument("--restore", required=True, help="start value taps L0,L1")
+    lv.add_argument("--bitslip", required=True, help="start value bitslips L0,L1")
+    lv.add_argument("--kib", type=int, default=256, help="KiB per point")
     lv.add_argument("--out")
     a = p.parse_args()
     b = Bist(a.csr_csv)

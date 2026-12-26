@@ -1,18 +1,18 @@
-"""ddr-shmoo: Arty-S7-Build mit LiteDRAM-BIST und XADC.
+"""ddr-shmoo: Arty S7 build with LiteDRAM BIST and XADC.
 
-Ruft das normale LiteX-Ziel digilent_arty_s7 auf, mit drei Eingriffen zur Laufzeit
-(LiteX-/LiteDRAM-Bibliotheken und das Ziel selbst bleiben unveraendert):
-  1. add_sdram(..., with_bist=True): Hardware-Mustergenerator und -pruefer am DRAM-Port
-     (sdram_generator_*, sdram_checker_*). Testet mit voller Controller-Geschwindigkeit,
-     ohne CPU und ohne UART im Datenpfad.
-  2. XADC (S7SystemMonitor): Chiptemperatur, VCCINT, VCCAUX, VCCBRAM (xadc_*).
-  3. Ident "ddr-shmoo on Arty S7 with BIST and XADC" (ohne Komma, LiteX verbietet es),
-     damit Bitstream und csr.csv unterscheidbar sind.
-  4. False paths ab den statischen BIST-Konfigurationsregistern (siehe unten).
-Mit --frank zusaetzlich die Eingriffe aus frank_build.py (PLL ueber Spezifikation, CL14/CWL10),
-noetig ab 1800 MT/s.
+Calls the stock LiteX target digilent_arty_s7 with these patches at run time
+(the LiteX/LiteDRAM libraries and the target itself stay unchanged):
+  1. add_sdram(..., with_bist=True): hardware pattern generator and checker at the DRAM port
+     (sdram_generator_*, sdram_checker_*). Tests at full controller speed,
+     with no CPU and no UART in the data path.
+  2. XADC (S7SystemMonitor): die temperature, VCCINT, VCCAUX, VCCBRAM (xadc_*).
+  3. Ident "ddr-shmoo on Arty S7 with BIST and XADC" (no comma, LiteX forbids it),
+     so bitstream and csr.csv can be told apart.
+  4. False paths from the static BIST configuration registers (see below).
+With --frank also the patches from frank_build.py (PLL beyond its rating, CL14/CWL10),
+needed from 1800 MT/s.
 
-Aufruf in WSL aus einem leeren Build-Ordner, Argumente wie beim normalen Ziel:
+Run in WSL from an empty build folder, arguments as for the stock target:
   python3 /mnt/d/VSCode_PHX/ddr-shmoo-dut-S25/app/tools/shmoo_build.py \\
       --variant s7-25 --sys-clk-freq 100e6 --uart-name crossover+uartbone \\
       --uart-baudrate 2000000 --l2-size 0 --build --no-compile-gateware \\
@@ -27,7 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if "--frank" in sys.argv:
     sys.argv.remove("--frank")
     sys.path.insert(0, HERE)
-    import frank_build  # noqa: E402,F401  (wendet die Frankenstein-Eingriffe beim Import an)
+    import frank_build  # noqa: E402,F401  (applies the Frankenstein patches on import)
 
 from litex.soc.integration import soc as litex_soc  # noqa: E402
 from litex.soc.cores.xadc import S7SystemMonitor  # noqa: E402
@@ -43,15 +43,15 @@ _orig_add_sdram = litex_soc.LiteXSoC.add_sdram
 @functools.wraps(_orig_add_sdram)
 def _add_sdram(self, *args, **kwargs):
     kwargs.setdefault("with_bist", True)
-    print("### ddr-shmoo: add_sdram mit BIST")
+    print("### ddr-shmoo: add_sdram with BIST")
     return _orig_add_sdram(self, *args, **kwargs)
 
 
 litex_soc.LiteXSoC.add_sdram = _add_sdram
 
-# 3. Ident (BaseSoC uebergibt ident="LiteX SoC on Arty S7"). Ersetzt wird beim Eintragen
-# des Identifiers, nicht in SoCCore.__init__: LiteX liest dessen Argumente per
-# inspect.getfullargspec aus, ein Wrapper dort laesst sonst das ROM verschwinden.
+# 3. Ident (BaseSoC passes ident="LiteX SoC on Arty S7"). It is replaced when the identifier
+# is registered, not in SoCCore.__init__: LiteX reads that function's arguments with
+# inspect.getfullargspec, and a wrapper there makes the ROM disappear.
 _orig_add_identifier = litex_soc.LiteXSoC.add_identifier
 
 
@@ -72,18 +72,18 @@ _orig_base_init = target.BaseSoC.__init__
 def _base_init(self, *args, **kwargs):
     _orig_base_init(self, *args, **kwargs)
     self.xadc = S7SystemMonitor()
-    print("### ddr-shmoo: XADC (S7SystemMonitor) eingebaut")
-    # BIST-Konfigurationsregister (base, end, length, random) stellt der Host nur, solange der
-    # BIST steht; waehrend eines Laufs sind sie konstant. Die Pfade von dort durch die
-    # Adressrechnung sind deshalb keine echten Einzyklus-Pfade. Ohne diese Ausnahme meldet
-    # Vivado schon bei 800 MT/s WNS -0,22 ns (Build 02.12.2026, alle Fehlpfade ab
-    # sdram_checker_end_storage_reg) und verdeckt die echten Pfade.
+    print("### ddr-shmoo: XADC (S7SystemMonitor) added")
+    # The host only sets the BIST configuration registers (base, end, length, random) while the
+    # BIST is idle; during a run they are constant. The paths from there through the address
+    # arithmetic are therefore not real single-cycle paths. Without this exception Vivado
+    # reports WNS -0.22 ns at 800 MT/s already (build of 2 Dec 2026, all failing paths from
+    # sdram_checker_end_storage_reg) and hides the real ones.
     for unit in ("generator", "checker"):
         for reg in ("base", "end", "length", "random"):
             self.platform.add_platform_command(
                 "set_false_path -from [get_cells -hierarchical -filter {{NAME =~ main_sdram_%s_%s_storage_reg*}}]"
                 % (unit, reg))
-    print("### ddr-shmoo: BIST-Konfigurationsregister als false path")
+    print("### ddr-shmoo: BIST configuration registers as false paths")
 
 
 target.BaseSoC.__init__ = _base_init

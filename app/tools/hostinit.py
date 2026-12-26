@@ -1,18 +1,18 @@
-"""ddr-shmoo: DDR3 vom Host aus initialisieren und einmessen, ohne CPU.
+"""ddr-shmoo: initialize and level the DDR3 from the host, without a CPU.
 
-Fuer Builds, bei denen die CPU nicht mehr startet (z. B. 2400 MT/s), die UART-Bridge
-aber noch antwortet. Ablauf:
-  1. CPU im Reset festhalten (ctrl_reset Bit 1), damit sie nicht auf den Bus greift.
-  2. PHY-Reset, dann die Init-Sequenz aus software/include/generated/sdram_phy.h
-     ueber die DFII-Register abspielen (Reset, CKE, MR2, MR3, MR1, MR0, ZQCL).
-  3. Hardware-Steuerung an, Zufallsmuster in den DDR schreiben.
-  4. Read Leveling wie im BIOS: fuer jeden Bitslip 0-7 alle 32 Taps beider Lanes
-     scannen, pro Lane das breiteste fehlerfreie Fenster waehlen, Mitte setzen.
-  5. Mit mehr Woertern pruefen und den eyescan-Befehl mit --restore ausgeben.
+For builds where the CPU no longer starts (e.g. 2400 MT/s) but the UART bridge
+still answers. Sequence:
+  1. Hold the CPU in reset (ctrl_reset bit 1) so it stays off the bus.
+  2. PHY reset, then replay the init sequence from software/include/generated/sdram_phy.h
+     through the DFII registers (reset, CKE, MR2, MR3, MR1, MR0, ZQCL).
+  3. Switch to hardware control, write a random pattern to the DDR.
+  4. Read leveling as in the BIOS: for every bitslip 0-7 scan all 32 taps of both lanes,
+     take the widest error-free window per lane and set its center.
+  5. Check with more words and print the eyescan command with --restore.
 
-Aufruf aus app\\:
+Run from app\\:
   python tools\\hostinit.py ..\\builds\\build_2400\\csr.csv
-Danach (CPU bleibt im Reset, Bitslips bleiben gesetzt):
+Afterwards (the CPU stays in reset, the bitslips stay set):
   python tools\\eyescan.py ..\\builds\\build_2400\\csr.csv --words 16384 --restore L0,L1 --out runs\\eye_2400_16k_1.csv
 """
 import argparse
@@ -118,7 +118,7 @@ def set_bitslip(bus, lanes, bitslip):
 
 
 def best_run(errs):
-    """Laengster Bereich aufeinanderfolgender Taps ohne Fehler: (start, ende) oder None."""
+    """Longest run of consecutive taps without errors: (start, end) or None."""
     best, cur = None, None
     for t, e in enumerate(errs):
         if e == 0:
@@ -133,11 +133,11 @@ def best_run(errs):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("csr_csv")
-    p.add_argument("--words", type=int, default=256, help="Woerter pro Tap beim Einmessen")
-    p.add_argument("--verify", type=int, default=4096, help="Woerter fuer die Pruefung am Ende")
-    p.add_argument("--out", default=None, help="CSV mit der Leveling-Karte (Standard: runs\\hostinit_<build>.csv)")
+    p.add_argument("--words", type=int, default=256, help="words per tap during leveling")
+    p.add_argument("--verify", type=int, default=4096, help="words for the final check")
+    p.add_argument("--out", default=None, help="CSV with the leveling map (default: runs\\hostinit_<build>.csv)")
     p.add_argument("--init-only", action="store_true",
-                   help="nur CPU-Reset und Init-Sequenz, kein Lesen ueber den Host (Einmessen dann mit bist.py level)")
+                   help="only CPU reset and init sequence, no reads through the host (level with bist.py level afterwards)")
     a = p.parse_args()
 
     build_dir = os.path.dirname(os.path.abspath(a.csr_csv))
@@ -151,14 +151,14 @@ def main():
     t0 = time.time()
 
     r.ctrl_reset.write(0b10)
-    print("CPU im Reset festgehalten (ctrl_reset = 0b10)")
+    print("CPU held in reset (ctrl_reset = 0b10)")
 
     r.ddrphy_rst.write(1)
     time.sleep(0.01)
     r.ddrphy_rst.write(0)
     time.sleep(0.01)
 
-    print("Init-Sequenz aus", phy_h)
+    print("Init sequence from", phy_h)
     for kind, val in steps:
         if kind == "comment":
             print("  -", val)
@@ -175,10 +175,10 @@ def main():
             time.sleep(0.005)
     r.sdram_dfii_control.write(FLAGS["DFII_CONTROL_SEL"] | FLAGS["DFII_CONTROL_CKE"]
                                | FLAGS["DFII_CONTROL_ODT"] | FLAGS["DFII_CONTROL_RESET_N"])
-    print("Hardware-Steuerung an")
+    print("Hardware control on")
     if a.init_only:
         bus.close()
-        print("Nur Init (--init-only): DRAM initialisiert, nicht eingemessen. Weiter mit bist.py level.")
+        print("Init only (--init-only): DRAM initialized, not leveled. Continue with bist.py level.")
         return
 
     rnd = random.Random(1)
@@ -188,7 +188,7 @@ def main():
 
     # errs[bitslip][lane][tap]
     errs = [[[0] * NTAPS for _ in (0, 1)] for _ in range(NBITSLIPS)]
-    print(f"Read Leveling ({a.words} Woerter pro Tap):")
+    print(f"Read leveling ({a.words} words per tap):")
     for bs in range(NBITSLIPS):
         set_bitslip(bus, 0b11, bs)
         for tap in range(NTAPS):
@@ -206,9 +206,9 @@ def main():
             if run and (best is None or run[1] - run[0] > best[2][1] - best[2][0]):
                 best = (bs, (run[0] + run[1]) // 2, run)
         if best is None:
-            print(f"  m{lane}: KEIN Fenster gefunden")
+            print(f"  m{lane}: NO window found")
         else:
-            print(f"  best: m{lane}, b{best[0]:02d}, Tap {best[1]} (Fenster {best[2][0]}-{best[2][1]})")
+            print(f"  best: m{lane}, b{best[0]:02d}, tap {best[1]} (window {best[2][0]}-{best[2][1]})")
         choice.append(best)
 
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
@@ -221,7 +221,7 @@ def main():
 
     if None in choice:
         bus.close()
-        print(f"Kein vollstaendiges Ergebnis. Karte: {out}   Dauer: {time.time() - t0:.1f} s")
+        print(f"No complete result. Map: {out}   Time: {time.time() - t0:.1f} s")
         return
 
     for lane in (0, 1):
@@ -229,9 +229,9 @@ def main():
         set_tap(bus, 1 << lane, choice[lane][1])
     e = count_errors(read_block(bus, BASE, a.verify), pattern[:a.verify])
     bus.close()
-    print(f"Pruefung {a.verify} Woerter: Fehler L0={e[0]} L1={e[1]} -> {'OK' if e == [0, 0] else 'FEHLER'}")
-    print(f"Karte: {out}   Dauer: {time.time() - t0:.1f} s")
-    print("Weiter mit:")
+    print(f"Check {a.verify} words: errors L0={e[0]} L1={e[1]} -> {'OK' if e == [0, 0] else 'ERROR'}")
+    print(f"Map: {out}   Time: {time.time() - t0:.1f} s")
+    print("Next:")
     print(f"  python tools\\eyescan.py {a.csr_csv} --words 16384 --restore {choice[0][1]},{choice[1][1]} --out runs\\eye_<rate>_16k_1.csv")
 
 
