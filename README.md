@@ -3,6 +3,8 @@
 Read-margin characterization of a DDR3L interface on a Digilent **Arty S7-25**
 (Spartan-7 XC7S25 −1, Micron MT41K128M16JT-125, LiteX/LiteDRAM soft PHY).
 
+![The board under test, a Digilent Arty S7-25 powered over USB](docs/arty_s7.jpg)
+
 **Built and measured by [Tony Frank](https://tonyfrank.com).** I design, bring up and measure FPGA and memory boards. Got one that doesn't behave? [Write to me](https://tonyfrank.com/#contact).
 
 For every tap of the FPGA read delay (IDELAY, 32 taps) the host writes a random pattern,
